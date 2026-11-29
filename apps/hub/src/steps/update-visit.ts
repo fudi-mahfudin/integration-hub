@@ -33,6 +33,10 @@ type UpdateVisitAttempt = AttemptFacts & { valuesUsed: Partial<UpdateVisitPins> 
  * the values it re-sent. A stored id SATUSEHAT no longer holds (the search
  * finds another, or the PUT answers 404/410 and a re-search finds one) is
  * refreshed and the step retried; none found is `REMOTE_RECORD_MISSING` (#10).
+ * Record diagnosis put its Condition on the stored id, and SATUSEHAT may
+ * require it on the Encounter updated, so the id is refreshed only if that
+ * Condition is now on the one found; otherwise the step is
+ * `CONDITION_ON_STALE_ENCOUNTER`, and nothing is refreshed or PUT (#91).
  */
 export async function updateVisit(deps: UpdateVisitDeps, step: ClaimedStep): Promise<StepOutcome> {
   const attempt: UpdateVisitAttempt = newAttemptFacts();
@@ -85,7 +89,7 @@ async function attemptUpdateVisit(deps: UpdateVisitDeps, step: ClaimedStep, atte
   if (attempt.violations.length > 0) return rejected(attempt);
 
   // Search-then-update: the search also checks the stored id is still SATUSEHAT's.
-  const current = await reSearch(satusehat, identifier, stored, attempt);
+  const current = await reSearch(satusehat, identifier, stored, diagnosed.condition, attempt);
   if (!('remote' in current)) return current;
   if (current.status === 'finished' && endsAt(current.periodEnd, finishedAt)) {
     return { completed: current.remote, pins, attempt };
@@ -98,7 +102,7 @@ async function attemptUpdateVisit(deps: UpdateVisitDeps, step: ClaimedStep, atte
   } catch (err) {
     // A 404/410 on the stored id: it went stale between the search and the PUT (#10).
     if (!(err instanceof SatusehatRequestError) || (err.status !== 404 && err.status !== 410)) throw err;
-    const found = await reSearch(satusehat, identifier, stored, attempt);
+    const found = await reSearch(satusehat, identifier, stored, diagnosed.condition, attempt);
     // The search still finds the stored id: it is refreshed all the same, and the PUT tried again.
     return 'remote' in found ? { staleRemote: { step: 'create_visit', was: stored, now: found.remote }, attempt } : found;
   }
@@ -108,12 +112,13 @@ async function attemptUpdateVisit(deps: UpdateVisitDeps, step: ClaimedStep, atte
  * Searches the visit's Encounters by its business identifier (#10): the
  * stored one, if found alone; else none is `REMOTE_RECORD_MISSING`, more than
  * one `REMOTE_RECORD_AMBIGUOUS`, and exactly one other means the stored id is
- * stale.
+ * stale, unless `condition` is not on that other one (#91).
  */
 async function reSearch(
   satusehat: SatusehatClient,
   identifier: VisitIdentifier,
   stored: RemoteIdentifier,
+  condition: RemoteIdentifier,
   attempt: UpdateVisitAttempt,
 ): Promise<FoundEncounter | StepOutcome> {
   const found = await satusehat.findEncounters(identifier);
@@ -122,8 +127,21 @@ async function reSearch(
   const [current] = found;
   if (found.length > 1) return { deadLettered: 'REMOTE_RECORD_AMBIGUOUS', attempt };
   if (!current) return { deadLettered: 'REMOTE_RECORD_MISSING', attempt };
-  if (current.remote.id !== stored.id) return { staleRemote: { step: 'create_visit', was: stored, now: current.remote }, attempt };
+  if (current.remote.id !== stored.id) {
+    if (!(await conditionIsOn(satusehat, identifier, condition, current.remote))) return { deadLettered: 'CONDITION_ON_STALE_ENCOUNTER', attempt };
+    return { staleRemote: { step: 'create_visit', was: stored, now: current.remote }, attempt };
+  }
   return current;
+}
+
+/**
+ * Whether SATUSEHAT holds `condition`, under the visit's `condition/{org}`
+ * identifier, on `encounter` (#91): as when a platform-side move took the
+ * visit's Condition along with its Encounter.
+ */
+async function conditionIsOn(satusehat: SatusehatClient, identifier: VisitIdentifier, condition: RemoteIdentifier, encounter: RemoteIdentifier): Promise<boolean> {
+  const found = await satusehat.findConditions(identifier);
+  return found.some((c) => c.remote.id === condition.id && c.encounterId === encounter.id);
 }
 
 /**

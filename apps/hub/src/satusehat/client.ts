@@ -48,6 +48,13 @@ export interface FoundEncounter {
   periodEnd: string | null;
 }
 
+/** A Condition a search found: its remote identifier, and the Encounter it is on (#91). */
+export interface FoundCondition {
+  remote: RemoteIdentifier;
+  /** The id in its `encounter` reference; null when it references no Encounter. */
+  encounterId: RemoteId | null;
+}
+
 /**
  * A record a search at SATUSEHAT found, reduced to what reconciliation
  * compares (#39): its remote identifier, and the compared fields by FHIR path,
@@ -94,8 +101,8 @@ export interface SatusehatClient {
   findMedicationDispenses(identifier: PrescriptionIdentifier): Promise<RemoteIdentifier[]>;
   /** Sends a built MedicationDispense (see `dispenseMedicationDispenseResource`); resolves to the record SATUSEHAT stored. */
   createMedicationDispense(medicationDispense: FhirResource): Promise<RemoteIdentifier>;
-  /** Every Condition under the visit's `condition/{org}` business identifier (ADR 0009). */
-  findConditions(identifier: VisitIdentifier): Promise<RemoteIdentifier[]>;
+  /** Every Condition under the visit's `condition/{org}` business identifier (ADR 0009), with the Encounter each is on. */
+  findConditions(identifier: VisitIdentifier): Promise<FoundCondition[]>;
   /** Sends a built Condition (see `visitConditionResource`); resolves to the record SATUSEHAT stored. */
   createCondition(condition: FhirResource): Promise<RemoteIdentifier>;
   /**
@@ -156,6 +163,9 @@ function medicationKfaCode(record: ComparedRecord): string | null {
 const foundEncounterSchema = storedRecordSchema.extend({
   status: z.string().min(1),
   period: z.object({ end: z.string().optional() }).optional(),
+});
+const foundConditionSchema = storedRecordSchema.extend({
+  encounter: z.object({ reference: z.string().optional() }).optional(),
 });
 
 /**
@@ -272,7 +282,15 @@ export function createSatusehatClient(deps: {
       return medicationDispenseRecord(stored);
     },
     findConditions: async ({ organizationId, visitId }) =>
-      (await searchRecords('Condition', `${conditionSystem(organizationId)}|${visitId}`)).map(conditionRecord),
+      (await search('Condition', `${conditionSystem(organizationId)}|${visitId}`)).map((hit) => {
+        const found = parse(foundConditionSchema, 'GET', hit);
+        const reference = found.encounter?.reference;
+        return {
+          remote: conditionRecord(found),
+          // SATUSEHAT assigned the id in an `Encounter/{id}` reference.
+          encounterId: reference?.startsWith('Encounter/') ? (reference.slice('Encounter/'.length) as RemoteId) : null,
+        };
+      }),
     async createCondition(condition) {
       const stored = parse(storedRecordSchema, 'POST', await call('POST', 'Condition', 201, condition));
       return conditionRecord(stored);

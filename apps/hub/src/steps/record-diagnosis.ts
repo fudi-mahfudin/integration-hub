@@ -62,7 +62,7 @@ async function attemptRecordDiagnosis(deps: RecordDiagnosisDeps, step: ClaimedSt
   attempt.httpStatus = 200;
   const [adopted] = existing;
   if (existing.length > 1) return { deadLettered: 'REMOTE_RECORD_AMBIGUOUS', attempt };
-  if (adopted) return { completed: adopted, pins, attempt };
+  if (adopted) return { completed: adopted.remote, pins, attempt };
 
   const created = await satusehat.createCondition(condition);
   attempt.httpStatus = 201;

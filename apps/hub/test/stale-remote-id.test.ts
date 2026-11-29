@@ -9,7 +9,7 @@ import { spawnWorker, type SpawnedWorker } from './support/spawn-worker.js';
 
 const settled = (v: CaseView) => ['completed', 'dead_lettered'].includes(v.status);
 
-describe('update visit on a stale stored Encounter id: re-search by the visit identifier (#10)', () => {
+describe('update visit on a stale stored Encounter id: re-search by the visit identifier (#10, #91)', () => {
   let mock: BootedMock;
   let database: FreshDatabase;
   let hub: BootedHub;
@@ -58,7 +58,7 @@ describe('update visit on a stale stored Encounter id: re-search by the visit id
     return { holdId: hold?.id ?? '', conditionId: diagnosed.steps[3]?.remote?.id ?? '' };
   }
 
-  /** Re-points Condition `conditionId` at Encounter `encounterId`, as a platform-side migration that moved the visit's Encounter would. */
+  /** Re-points Condition `conditionId` at Encounter `encounterId`, as a platform-side move of the visit's Encounter that took its Condition along would. */
   async function moveCondition(conditionId: string, encounterId: string): Promise<void> {
     await mock.client.patchRecord('Condition', conditionId, { encounter: { reference: `Encounter/${encounterId}` } });
   }
@@ -69,7 +69,26 @@ describe('update visit on a stale stored Encounter id: re-search by the visit id
     return (await mock.client.insertRecord(rest)).id;
   }
 
-  it('one other Encounter under the identifier: the stored id is refreshed, the old one logged, and the next attempt PUTs the one found', async () => {
+  it('one other Encounter under the identifier, the Condition still on the stale one: CONDITION_ON_STALE_ENCOUNTER, no PUT, and the stored id kept (#91)', async () => {
+    const { location, finished, storedId, createdBody } = await dispensedVisit();
+    const { holdId, conditionId } = await finishUpToUpdateVisit(location, finished);
+    await mock.client.deleteRecord('Encounter', storedId);
+    const replacementId = await copyAtMock(createdBody);
+    await mock.client.releaseHold(holdId);
+
+    const view = await waitForCase(hub.baseUrl, location, settled, { apiKey: WORLD_SOURCE_API_KEY });
+    await mock.client.setFaults({ seed: 35, rules: [] });
+
+    expect(view.status).toBe('dead_lettered');
+    expect(view.steps[4]).toMatchObject({ state: 'dead_lettered', deadLetterReason: 'CONDITION_ON_STALE_ENCOUNTER', attempts: 1 });
+    expect(view.steps[0]?.remote?.id).toBe(storedId);
+    expect(view.steps[3]?.remote?.id).toBe(conditionId);
+    const puts = (await mock.client.logNdjson()).filter((e) => e.method === 'PUT' && [storedId, replacementId].some((id) => e.path.endsWith(`/${id}`)));
+    expect(puts).toEqual([]);
+    expectAtMostOneStepInMotion(view);
+  });
+
+  it('one other Encounter under the identifier, the platform having moved the Condition onto it too: the stored id is refreshed, the old one logged, and the next attempt PUTs the one found', async () => {
     const { visit, location, finished, storedId, createdBody } = await dispensedVisit();
     const { holdId, conditionId } = await finishUpToUpdateVisit(location, finished);
     await mock.client.deleteRecord('Encounter', storedId);
@@ -98,12 +117,33 @@ describe('update visit on a stale stored Encounter id: re-search by the visit id
     expectAtMostOneStepInMotion(view);
   });
 
-  it('a PUT answered 404: the re-search finds the one Encounter, the id is refreshed, and the next attempt completes', async () => {
-    const { visit, location, finished, storedId, createdBody } = await dispensedVisit();
+  it('a PUT answered 404, the Condition still on the stale Encounter: the re-search finds the one Encounter, and CONDITION_ON_STALE_ENCOUNTER (#91)', async () => {
+    const { location, finished, storedId, createdBody } = await dispensedVisit();
     await mock.client.setFaults({ seed: 35, rules: [{ id: 'park-put', match: { method: 'PUT', resourceType: 'Encounter' }, firstN: 1, kind: 'hold' }] });
     await send(finished);
     const [hold] = await mock.client.holds(10_000);
     // Between the search and the PUT, the stored Encounter is replaced.
+    await mock.client.deleteRecord('Encounter', storedId);
+    const replacementId = await copyAtMock(createdBody);
+    await mock.client.releaseHold(hold?.id ?? '');
+
+    const view = await waitForCase(hub.baseUrl, location, settled, { apiKey: WORLD_SOURCE_API_KEY });
+    await mock.client.setFaults({ seed: 35, rules: [] });
+
+    expect(view.status).toBe('dead_lettered');
+    expect(view.steps[4]).toMatchObject({ state: 'dead_lettered', deadLetterReason: 'CONDITION_ON_STALE_ENCOUNTER', attempts: 1 });
+    expect(view.steps[0]?.remote?.id).toBe(storedId);
+    // The PUT of a deleted record is logged under no visit, so PUTs are found by path.
+    const puts = (await mock.client.logNdjson()).filter((e) => e.method === 'PUT' && [storedId, replacementId].some((id) => e.path.endsWith(`/${id}`)));
+    expect(puts.map((e) => [e.path, e.response.status])).toEqual([[`/fhir-r4/v1/Encounter/${storedId}`, 404]]);
+  });
+
+  it('a PUT answered 404, the platform having moved the Condition too: the re-search finds the one Encounter, the id is refreshed, and the next attempt completes', async () => {
+    const { location, finished, storedId, createdBody } = await dispensedVisit();
+    await mock.client.setFaults({ seed: 35, rules: [{ id: 'park-put', match: { method: 'PUT', resourceType: 'Encounter' }, firstN: 1, kind: 'hold' }] });
+    await send(finished);
+    const [hold] = await mock.client.holds(10_000);
+    // Between the search and the PUT, the stored Encounter is replaced, its Condition moved along.
     await mock.client.deleteRecord('Encounter', storedId);
     const replacementId = await copyAtMock(createdBody);
     const diagnosed = await waitForCase(hub.baseUrl, location, (v) => v.steps[3]?.state === 'completed', { apiKey: WORLD_SOURCE_API_KEY });
@@ -116,7 +156,7 @@ describe('update visit on a stale stored Encounter id: re-search by the visit id
     expect(view.status).toBe('completed');
     expect(view.steps[4]?.remote).toMatchObject({ id: replacementId });
     expect(view.steps[4]?.attemptLog.map((a) => [a.attempt, a.outcome, a.httpStatus])).toEqual([
-      // The failed attempt's last answer read was its re-search's.
+      // The failed attempt's last answer read was its Condition search's.
       [1, 'failed', 200],
       [2, 'completed', 200],
     ]);

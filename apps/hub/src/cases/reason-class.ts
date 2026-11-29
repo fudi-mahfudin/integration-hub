@@ -15,6 +15,8 @@ export type ReasonClass = 'replayable' | 'source_data';
  * `REMOTE_RECORD_AMBIGUOUS` is `replayable` (duplicates at SATUSEHAT can be
  * cleaned up there); `PATIENT_AMBIGUOUS` and `PRACTITIONER_AMBIGUOUS` are
  * `source_data`, since the event's person data will find the same people again.
+ * `CONDITION_ON_STALE_ENCOUNTER` (#91) is `replayable`: once the Condition
+ * sits on the visit's current Encounter at SATUSEHAT, a replay completes.
  */
 const REASON_CLASSES: Record<DeadLetterReason, ReasonClass> = {
   MAPPING_MISSING: 'replayable',
@@ -26,6 +28,7 @@ const REASON_CLASSES: Record<DeadLetterReason, ReasonClass> = {
   PAYLOAD_INVALID: 'replayable',
   REMOTE_RECORD_MISSING: 'replayable',
   REMOTE_RECORD_AMBIGUOUS: 'replayable',
+  CONDITION_ON_STALE_ENCOUNTER: 'replayable',
   UNSUPPORTED_THERAPEUTIC_SUBSTITUTION: 'source_data',
   SUBSTITUTION_MISMATCH: 'source_data',
   PATIENT_AMBIGUOUS: 'source_data',
