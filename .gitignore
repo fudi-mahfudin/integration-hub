@@ -23,3 +23,5 @@ results/cache-unofficial/
 # Sandbox setup and raw sandbox traffic (#48): local only, never committed (#4, #16)
 live-seed.json
 .recordings/
+.next/
+next-env.d.ts

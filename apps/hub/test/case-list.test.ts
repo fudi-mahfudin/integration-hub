@@ -27,6 +27,7 @@ const caseRowSchema = z.object({
   deadLetteredSince: z.string().nullable(),
   attempts: z.number().int(),
   updatedAt: z.string(),
+  missingMapping: z.object({ kind: z.string(), localCode: z.string() }).nullable(),
 });
 const caseListSchema = z.object({ cases: z.array(caseRowSchema), nextCursor: z.string().nullable() });
 
@@ -77,6 +78,7 @@ describe('the case list: GET /v1/cases (#38)', () => {
       deadLetteredSince: null,
       attempts: 0,
       updatedAt: expect.stringMatching(/Z$/),
+      missingMapping: null,
     });
     expect(cases[1]).toMatchObject({
       caseId: waitingId,

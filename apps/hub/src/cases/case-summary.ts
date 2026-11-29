@@ -43,7 +43,31 @@ export interface CaseSummary {
   attempts: number;
   /** When the case last changed (an accepted event, an attempt's outcome, a replay or an abandonment; a claim alone doesn't), ISO 8601 UTC. */
   updatedAt: string;
+  /** For a case dead-lettered `MAPPING_MISSING`, the operator's mapping that would fix it (#50); otherwise null. */
+  missingMapping: MissingMapping | null;
 }
+
+/**
+ * The mapping a `MAPPING_MISSING` case lacks: `PUT /v1/admin/mappings/{kind}/{localCode}`
+ * for the case's source system fixes it. A drug code that maps to a KFA code
+ * KFA does not know is fixed by the same drug mapping, so it shows as `drugs` too.
+ */
+export interface MissingMapping {
+  kind: 'drugs' | 'locations';
+  /** The source system's local code: the visit's `locationCode`, or the prescription's or dispense's `drugCode`. */
+  localCode: string;
+}
+
+/**
+ * The one local code each mapping step maps, by its kind and its JSON path
+ * in the source event the step reads (docs/api.md, MAPPING_MISSING).
+ * Update visit maps nothing: it re-sends what create visit pinned.
+ */
+const MAPPED_CODE: Record<Exclude<StepName, 'update_visit'>, { kind: MissingMapping['kind']; path: string[] }> = {
+  create_visit: { kind: 'locations', path: ['data', 'locationCode'] },
+  submit_prescription: { kind: 'drugs', path: ['data', 'items', '0', 'drugCode'] },
+  submit_dispense: { kind: 'drugs', path: ['data', 'drugCode'] },
+};
 
 /**
  * The case summaries `scope` may see, as a query to narrow further. `db` may
@@ -69,7 +93,7 @@ export function selectCaseSummaries(db: Kysely<Database>, scope: CaseScope) {
       (eb) =>
         eb
           .selectFrom('step')
-          .select('step.dead_letter_reason')
+          .select(['step.dead_letter_reason', 'step.name as failed_step', 'step.event_type as failed_event_type'])
           .whereRef('step.case_id', '=', 'c.id')
           .where('step.state', '=', 'dead_lettered')
           .limit(1)
@@ -89,6 +113,22 @@ export function selectCaseSummaries(db: Kysely<Database>, scope: CaseScope) {
       'current.name as current_step',
       'failed.dead_letter_reason',
       sql<number>`(select coalesce(sum(s.attempts), 0)::int from step s where s.case_id = c.id)`.as('attempts'),
+      // The mapping the failed step lacks, from the source event it reads: the only code it maps (#50).
+      sql<MissingMapping | null>`(
+        select case failed.failed_step
+          ${sql.join(
+            Object.entries(MAPPED_CODE).map(
+              ([step, { kind, path }]) =>
+                sql`when ${step} then jsonb_build_object('kind', ${kind}::text, 'localCode', se.envelope #>> ${path}::text[])`,
+            ),
+            sql` `,
+          )}
+        end
+        from source_event se
+        where se.case_id = c.id and failed.dead_letter_reason = 'MAPPING_MISSING'
+          and se.type = failed.failed_event_type
+        limit 1
+      )`.as('missing_mapping'),
     ]);
   if (scope !== 'operator') query = query.where('c.source_system_id', '=', scope.sourceSystemId);
   return query;
@@ -115,5 +155,7 @@ export function toCaseSummary(row: SummaryRow, stall: StallRule): CaseSummary {
     deadLetteredSince: row.status === 'dead_lettered' ? (row.dead_lettered_since?.toISOString() ?? null) : null,
     attempts: row.attempts,
     updatedAt: row.updated_at.toISOString(),
+    // Built by the query from MAPPED_CODE; a stored event always holds the code ingest validated.
+    missingMapping: deadLetterReason === 'MAPPING_MISSING' ? row.missing_mapping : null,
   };
 }

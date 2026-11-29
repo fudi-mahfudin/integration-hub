@@ -1,5 +1,6 @@
 import type { Kysely } from 'kysely';
 import type { AttemptOutcome, Database } from '../db/database.js';
+import { traceIdOf, type Traceparent } from '../observability/tracing.js';
 import { readCaseDivergences, type DivergenceView } from '../reconciliation/runs.js';
 import { selectCaseSummaries, toCaseSummary, type CaseScope, type CaseSummary, type StallRule } from './case-summary.js';
 import type { RemoteRecordLeft } from './operator-actions.js';
@@ -78,7 +79,7 @@ export interface EventView {
   type: EventType;
   /** When the hub accepted it, ISO 8601 UTC. */
   receivedAt: string;
-  /** The trace of its ingest; null until the hub records traces. */
+  /** The trace id of the ingest that accepted it (#42); null when that ingest was not traced. */
   traceId: string | null;
   /** How many duplicate ingests got its original `202`. */
   duplicates: number;
@@ -144,7 +145,7 @@ export async function readCase(
       const abandonment = await trx.selectFrom('abandonment').selectAll().where('case_id', '=', caseId).executeTakeFirst();
       const events = await trx
         .selectFrom('source_event')
-        .select(['type', 'received_at', 'duplicates'])
+        .select(['type', 'received_at', 'duplicates', 'traceparent'])
         .where('case_id', '=', caseId)
         .orderBy('received_at')
         .orderBy('id')
@@ -173,7 +174,13 @@ export async function readCase(
             }
           : null,
         rejections,
-        events: events.map((e) => ({ type: e.type, receivedAt: e.received_at.toISOString(), traceId: null, duplicates: e.duplicates })),
+        events: events.map((e) => ({
+          type: e.type,
+          receivedAt: e.received_at.toISOString(),
+          // Written only by recordEvent, from activeTraceparent.
+          traceId: e.traceparent === null ? null : traceIdOf(e.traceparent as Traceparent),
+          duplicates: e.duplicates,
+        })),
         divergences,
         steps: steps.map((s) => ({
           step: s.name,
