@@ -1,5 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
+import { logWarning } from './log';
 
 const instantVectorSchema = z.object({
   status: z.literal('success'),
@@ -23,7 +24,7 @@ export async function anyBreakerNotClosed(prometheusUrl: URL): Promise<boolean |
     return sample === undefined ? false : Number(sample.value[1]) > 0;
   } catch (e) {
     // The nav marker is a hint, not a gate: the page still renders, showing the state as unknown.
-    console.warn(`dashboard: could not read breaker states from Prometheus at ${url.origin}: ${e instanceof Error ? e.message : String(e)}`);
+    logWarning('could not read breaker states from Prometheus', { prometheus: url.origin, error: e instanceof Error ? e.message : String(e) });
     return null;
   }
 }

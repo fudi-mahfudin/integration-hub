@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { describeIssues } from './zod-issues';
 
 /** The dashboard's configuration, read from the environment once at startup. */
 export interface DashboardConfig {
@@ -31,7 +32,7 @@ const envSchema = z.object({
 export function loadDashboardConfig(env: Record<string, string | undefined>): DashboardConfig {
   const parsed = envSchema.safeParse(env);
   if (!parsed.success) {
-    throw new Error(`invalid dashboard configuration: ${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`);
+    throw new Error(`invalid dashboard configuration: ${describeIssues(parsed.error)}`);
   }
   const { HUB_URL, HUB_ADMIN_API_KEY, PROMETHEUS_URL, JAEGER_UI_URL } = parsed.data;
   return { hubUrl: HUB_URL, hubAdminApiKey: HUB_ADMIN_API_KEY, prometheusUrl: PROMETHEUS_URL, jaegerUiUrl: JAEGER_UI_URL };

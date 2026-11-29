@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createHubClient, HubError } from '../src/hub/hub-client';
+import { caseIdSchema, createHubClient, HubError, sourceIdSchema } from '../src/hub/hub-client';
 import { caseRow, caseView, CASE_ID } from './support/cases';
 import { startFakeHub, type FakeAnswer, type FakeHub, type ReceivedRequest } from './support/fake-hub';
+
+const caseId = caseIdSchema.parse(CASE_ID);
+const source = sourceIdSchema.parse('simulator');
 
 describe('the hub client: the dashboard server talking to the hub with the admin API key', () => {
   let hub: FakeHub | undefined;
@@ -53,10 +56,10 @@ describe('the hub client: the dashboard server talking to the hub with the admin
   it('replays, abandons and sets a mapping through the operator endpoints', async () => {
     const { client, received } = await clientFor((req) => ({ status: 200, body: req.url.startsWith('/v1/admin') ? {} : caseView() }));
 
-    await client.replay(CASE_ID, 'drug mapping added');
-    await client.abandon(CASE_ID, 'registered by mistake');
-    await client.putMapping({ kind: 'drugs', localCode: 'PCT 500', source: 'simulator', target: '92000001', note: null });
-    await client.putMapping({ kind: 'locations', localCode: 'POLI', source: 'simulator', target: 'b017aa54-f1df-4ec2-9d84-8823815d7228', note: 'Poli umum' });
+    await client.replay(caseId, 'drug mapping added');
+    await client.abandon(caseId, 'registered by mistake');
+    await client.putMapping({ kind: 'drugs', localCode: 'PCT 500', source, target: '92000001', note: null });
+    await client.putMapping({ kind: 'locations', localCode: 'POLI', source, target: 'b017aa54-f1df-4ec2-9d84-8823815d7228', note: 'Poli umum' });
 
     expect(received.map(({ method, url, body }) => ({ method, url, body }))).toEqual([
       { method: 'POST', url: `/v1/cases/${CASE_ID}/replay`, body: { note: 'drug mapping added' } },
@@ -76,7 +79,7 @@ describe('the hub client: the dashboard server talking to the hub with the admin
       body: { code: 'VALIDATION_FAILED', title: 'The request failed validation', status: 422, errors: [{ path: '/kfaCode', code: 'invalid', message: 'must be digits' }] },
     }));
 
-    const refused = await client.putMapping({ kind: 'drugs', localCode: 'PCT500', source: 'simulator', target: 'abc', note: null }).catch((e: unknown) => e);
+    const refused = await client.putMapping({ kind: 'drugs', localCode: 'PCT500', source, target: 'abc', note: null }).catch((e: unknown) => e);
 
     expect(refused).toBeInstanceOf(HubError);
     expect(refused).toMatchObject({ status: 422, code: 'VALIDATION_FAILED', errors: [{ path: '/kfaCode', message: 'must be digits' }] });

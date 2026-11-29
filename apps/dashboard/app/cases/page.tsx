@@ -129,7 +129,7 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
             Older cases →
           </Link>
         ) : null}
-        {truncated ? <p className="small mut pad">Showing the newest {PAGE} of each; the Dead-letter and Stalled queues list them all.</p> : null}
+        {truncated ? <p className="small mut pad">Showing the newest {PAGE} dead-lettered and the newest {PAGE} stalled cases. Narrow by step or source, or open the Stalled queue to page through stalled cases.</p> : null}
       </aside>
       <section className="detail">
         {view ? (

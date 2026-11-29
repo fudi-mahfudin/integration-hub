@@ -8,27 +8,40 @@ import { z } from 'zod';
  * reaches the browser (#21, #50).
  */
 
-/** A case status, as the hub names it. */
+/** Every case status, as the hub names it. */
 export const CASE_STATUSES = ['waiting', 'active', 'dead_lettered', 'completed', 'abandoned'] as const;
+/** A case's status: `waiting`, `active`, `dead_lettered`, `completed` or `abandoned`. */
 export type CaseStatus = (typeof CASE_STATUSES)[number];
 
-/** The four steps of a case, in order. */
+/** The names of a case's four steps, in order. */
 export const STEP_NAMES = ['create_visit', 'submit_prescription', 'submit_dispense', 'update_visit'] as const;
+/** One of a case's four steps. */
 export type StepName = (typeof STEP_NAMES)[number];
 
 /** What an operator can do about a dead-letter reason: replay after fixing the cause, or abandon. */
 export type ReasonClass = 'replayable' | 'source_data';
 
 const iso = z.string();
-const reasonClass = z.enum(['replayable', 'source_data']);
+const reasonClass = z.enum(['replayable', 'source_data'] satisfies ReasonClass[]);
 
-/** The mapping kinds the hub administers. */
-export type MappingKind = 'drugs' | 'locations';
-const missingMappingSchema = z.object({ kind: z.enum(['drugs', 'locations']), localCode: z.string() });
+/** The mapping kinds the hub administers: `PUT /v1/admin/mappings/{kind}/{localCode}`. */
+export const MAPPING_KINDS = ['drugs', 'locations'] as const;
+/** A mapping kind: a source system's drug codes or its location codes. */
+export type MappingKind = (typeof MAPPING_KINDS)[number];
+const missingMappingSchema = z.object({ kind: z.enum(MAPPING_KINDS), localCode: z.string() });
+
+/** A case's id, as the hub gives it: only an id the hub gave can name a case. */
+export const caseIdSchema = z.string().min(1).brand<'CaseId'>();
+/** A case's id. */
+export type CaseId = z.infer<typeof caseIdSchema>;
+/** A source system's id, as the hub gives it. */
+export const sourceIdSchema = z.string().min(1).brand<'SourceSystemId'>();
+/** A source system's id: mappings belong to one. */
+export type SourceSystemId = z.infer<typeof sourceIdSchema>;
 
 const caseSummarySchema = z.object({
-  caseId: z.string(),
-  source: z.string(),
+  caseId: caseIdSchema,
+  source: sourceIdSchema,
   visitId: z.string(),
   status: z.enum(CASE_STATUSES),
   currentStep: z.enum(STEP_NAMES).nullable(),
@@ -150,7 +163,7 @@ export interface CaseQuery {
 export interface MappingWrite {
   kind: MappingKind;
   localCode: string;
-  source: string;
+  source: SourceSystemId;
   target: string;
   note: string | null;
 }
@@ -163,11 +176,15 @@ export interface HubClient {
   countCases(query: CaseQuery): Promise<number>;
   /** Every case matching `query`, read by paging through the whole list. */
   allCases(query: CaseQuery): Promise<CaseSummary[]>;
-  /** One case, or null when the hub knows no such case. */
+  /** One case, or null when the hub knows no such case; any text is accepted, as from a URL. */
   readCase(caseId: string): Promise<CaseView | null>;
+  /** The dead-lettered cases grouped by reason, `replayable` groups first. */
   deadLetterSummary(): Promise<DeadLetterGroup[]>;
-  replay(caseId: string, note: string | null): Promise<CaseView>;
-  abandon(caseId: string, note: string): Promise<CaseView>;
+  /** Resumes a dead-lettered case from its failed step; a HubError `CASE_NOT_DEAD_LETTERED` if it no longer is. */
+  replay(caseId: CaseId, note: string | null): Promise<CaseView>;
+  /** Ends a waiting or dead-lettered case for good, with the operator's required note (ADR 0007). */
+  abandon(caseId: CaseId, note: string): Promise<CaseView>;
+  /** Creates or replaces a source system's mapping of a local code; it takes effect at a step's next attempt. */
   putMapping(mapping: MappingWrite): Promise<void>;
 }
 
