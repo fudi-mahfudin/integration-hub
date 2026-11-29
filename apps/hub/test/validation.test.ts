@@ -31,6 +31,9 @@ const createVisit = (overrides: Partial<Extract<StepPayload, { step: 'create_vis
   ...overrides,
 });
 
+/** A finished Encounter's diagnosis (10457): one Condition. */
+const DIAGNOSIS = [{ condition: { reference: 'Condition/c-1', display: 'Common cold' }, rank: 1 }];
+
 const codes = (payload: StepPayload) => validateStepPayload(payload).map((v) => v.code);
 
 describe('validateStepPayload: MAPPING_MISSING', () => {
@@ -69,8 +72,8 @@ describe('validateStepPayload: PAYLOAD_INVALID on a create visit Encounter', () 
     ['no period.start', { period: {} }, 'Encounter.period.start'],
     ['no serviceProvider', { serviceProvider: undefined }, 'Encounter.serviceProvider'],
     ["a serviceProvider that is not the case's organization", { serviceProvider: { reference: 'Organization/10000002' } }, 'Encounter.serviceProvider'],
-    ['finished without period.end', { status: 'finished' }, 'Encounter.period.end'],
-    ['finished with an end not after its start', { status: 'finished', period: { start: '2026-03-02T01:00:00+00:00', end: '2026-03-02T01:00:00+00:00' } }, 'Encounter.period.end'],
+    ['finished without period.end', { status: 'finished', diagnosis: DIAGNOSIS }, 'Encounter.period.end'],
+    ['finished with an end not after its start', { status: 'finished', diagnosis: DIAGNOSIS, period: { start: '2026-03-02T01:00:00+00:00', end: '2026-03-02T01:00:00+00:00' } }, 'Encounter.period.end'],
   ])('%s', (_name, overrides, path) => {
     expect(validateStepPayload(createVisit({ encounter: encounter(overrides) }))).toEqual([
       { code: 'PAYLOAD_INVALID', path, message: expect.stringContaining(path) },
@@ -98,7 +101,7 @@ describe('validateStepPayload: PAYLOAD_INVALID on a create visit Encounter', () 
 
   it('a finished Encounter with an end after its start is valid', () => {
     const period = { start: '2026-03-02T01:00:00+00:00', end: '2026-03-02T01:00:01+00:00' };
-    expect(validateStepPayload(createVisit({ encounter: encounter({ status: 'finished', period }) }))).toEqual([]);
+    expect(validateStepPayload(createVisit({ encounter: encounter({ status: 'finished', period, diagnosis: DIAGNOSIS }) }))).toEqual([]);
   });
 
   it('a body that is not an object is PAYLOAD_INVALID', () => {
@@ -378,6 +381,7 @@ describe('validateStepPayload: an update visit’s finished Encounter', () => {
       id: ENCOUNTER_ID,
       status: 'finished',
       period: { start: '2026-03-02T01:00:00+00:00', end: '2026-03-02T02:00:00+00:00' },
+      diagnosis: DIAGNOSIS,
       ...overrides,
     });
   const updateVisit = (body: unknown): StepPayload => {
@@ -395,6 +399,8 @@ describe('validateStepPayload: an update visit’s finished Encounter', () => {
     ['a status other than finished', { status: 'arrived' }, 'Encounter.status'],
     ['no period.end', { period: { start: '2026-03-02T01:00:00+00:00' } }, 'Encounter.period.end'],
     ['an end at its start', { period: { start: '2026-03-02T01:00:00+00:00', end: '2026-03-02T01:00:00+00:00' } }, 'Encounter.period.end'],
+    ['no diagnosis (10457)', { diagnosis: undefined }, 'Encounter.diagnosis'],
+    ['a diagnosis that references no Condition (10457)', { diagnosis: [{ condition: { reference: 'Encounter/1' } }] }, 'Encounter.diagnosis'],
   ])('%s is PAYLOAD_INVALID', (_, overrides, path) => {
     expect(validateStepPayload(updateVisit(finished(overrides)))).toEqual([expect.objectContaining({ code: 'PAYLOAD_INVALID', path })]);
   });
@@ -403,6 +409,42 @@ describe('validateStepPayload: an update visit’s finished Encounter', () => {
     expect(validateStepPayload(updateVisit(finished({ serviceProvider: undefined })))).toEqual([
       expect.objectContaining({ path: 'Encounter.serviceProvider' }),
     ]);
+  });
+});
+
+describe('validateStepPayload: a record diagnosis’s Condition', () => {
+  const condition = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    resourceType: 'Condition',
+    identifier: [{ system: `http://sys-ids.kemkes.go.id/condition/${ORG}`, value: 'V-1' }],
+    clinicalStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-clinical', code: 'active' }] },
+    category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-category', code: 'encounter-diagnosis' }] }],
+    code: { coding: [{ system: 'http://hl7.org/fhir/sid/icd-10', code: 'J00', display: 'Common cold' }] },
+    subject: { reference: 'Patient/P02478375538' },
+    encounter: { reference: 'Encounter/b2d7c3a0-0000-4000-8000-000000000001' },
+    recordedDate: '2026-03-02T02:00:00+00:00',
+    ...overrides,
+  });
+  const recordDiagnosis = (body: unknown): StepPayload => ({ step: 'record_diagnosis', organizationId: ORG, missingMappings: [], condition: body });
+
+  it('a complete encounter diagnosis passes', () => {
+    expect(validateStepPayload(recordDiagnosis(condition()))).toEqual([]);
+  });
+
+  it.each<[string, Record<string, unknown>, string]>([
+    ['no condition/{org} identifier', { identifier: [] }, 'Condition.identifier'],
+    ['no clinicalStatus', { clinicalStatus: undefined }, 'Condition.clinicalStatus'],
+    ['no encounter-diagnosis category', { category: [] }, 'Condition.category'],
+    ['no ICD-10 coding', { code: { coding: [] } }, 'Condition.code'],
+    ['an ICD-10 code without a display', { code: { coding: [{ system: 'http://hl7.org/fhir/sid/icd-10', code: 'J00' }] } }, 'Condition.code'],
+    ['no subject', { subject: undefined }, 'Condition.subject'],
+    ['no encounter', { encounter: undefined }, 'Condition.encounter'],
+    ['a recordedDate not in UTC', { recordedDate: '2026-03-02T09:00:00+07:00' }, 'Condition.recordedDate'],
+  ])('%s is PAYLOAD_INVALID', (_, overrides, path) => {
+    expect(validateStepPayload(recordDiagnosis(condition(overrides)))).toEqual([expect.objectContaining({ code: 'PAYLOAD_INVALID', path })]);
+  });
+
+  it('no Condition, because the recorded visit.finished carries no diagnosis, is PAYLOAD_INVALID', () => {
+    expect(validateStepPayload(recordDiagnosis(null))).toEqual([expect.objectContaining({ code: 'PAYLOAD_INVALID', path: 'Condition.code' })]);
   });
 });
 

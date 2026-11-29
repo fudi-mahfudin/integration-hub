@@ -244,6 +244,14 @@ export function buildServer({ platform, log, faults, parking, clock }: ServerDep
     }),
   );
 
+  app.post(
+    `${FHIR_BASE}/Condition`,
+    platformRoute((req) => {
+      const requestBody = parseJson(req.body);
+      return { pending: authorized(req, 'Condition', platform.createCondition(requestBody)), requestBody };
+    }),
+  );
+
   app.get('/__mock/log', async (req, reply) => {
     const query = parseLogQuery(queryOf(req));
     if (typeof query === 'string') return reply.status(400).send({ error: query });

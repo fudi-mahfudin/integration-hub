@@ -1,6 +1,6 @@
 import type { OrganizationId } from '../auth/source-systems.js';
 import type { PrescriptionItemId, RemoteIdentifier } from '../cases/case-model.js';
-import type { SubstitutionReason } from '../ingestion/event-schema.js';
+import type { Diagnosis, SubstitutionReason } from '../ingestion/event-schema.js';
 import type { KfaDetails } from '../kfa/kfa-product.js';
 import type { IhsNumber, LocationId, PrescriptionIdentifier, VisitIdentifier } from './client.js';
 import { platformTime } from './platform-time.js';
@@ -14,6 +14,9 @@ export const encounterSystem = (org: OrganizationId) => `http://sys-ids.kemkes.g
 /** The `prescription/{org}` identifier system of an organization's prescriptions. */
 export const prescriptionSystem = (org: OrganizationId) => `http://sys-ids.kemkes.go.id/prescription/${org}`;
 
+/** The `condition/{org}` identifier system of an organization's visit diagnoses (ADR 0009). */
+export const conditionSystem = (org: OrganizationId) => `http://sys-ids.kemkes.go.id/condition/${org}`;
+
 /** The `prescription-item/{org}` identifier system of an organization's prescription items. */
 const prescriptionItemSystem = (org: OrganizationId) => `http://sys-ids.kemkes.go.id/prescription-item/${org}`;
 
@@ -22,6 +25,9 @@ const medicationSystem = (org: OrganizationId) => `http://sys-ids.kemkes.go.id/m
 
 /** The coding system of KFA codes. */
 export const KFA_SYSTEM = 'http://sys-ids.kemkes.go.id/kfa';
+
+/** The coding system of ICD-10 codes. */
+export const ICD_10_SYSTEM = 'http://hl7.org/fhir/sid/icd-10';
 
 /** The coding system of KFA dose forms. */
 const MEDICATION_FORM_SYSTEM = 'http://terminology.kemkes.go.id/CodeSystem/medication-form';
@@ -51,18 +57,23 @@ export function visitEncounterResource(e: VisitEncounter): FhirResource {
   };
 }
 
-/** What a finished visit's Encounter says: the started visit, its record at SATUSEHAT, and its end. */
+/** What a finished visit's Encounter says: the started visit, its record at SATUSEHAT, its end and its diagnosis. */
 export interface FinishedVisitEncounter extends VisitEncounter {
   /** The Encounter create visit stored, which this one replaces. */
   encounter: RemoteIdentifier;
   finishedAt: Date;
+  /** The Condition record diagnosis stored, and the diagnosis it records. */
+  condition: RemoteIdentifier;
+  diagnosis: Diagnosis;
 }
 
 /**
  * The FHIR R4 Encounter of a visit that has finished (#9): the same record
  * create visit sent, by its `id`, now `finished` with a `period.end`; its
- * history goes `arrived` until the end, then `finished`. `diagnosis` is not
- * sent: only the resource page stars it, a known risk (README).
+ * history goes `arrived` until the end, then `finished`. Its one `diagnosis`
+ * is the Condition record diagnosis stored, as the discharge diagnosis
+ * (`DD`), rank 1: SATUSEHAT rejects a finished Encounter without one (rule
+ * 10457, #83).
  */
 export function finishedEncounterResource(e: FinishedVisitEncounter): FhirResource {
   const start = platformTime(e.startedAt);
@@ -77,6 +88,44 @@ export function finishedEncounterResource(e: FinishedVisitEncounter): FhirResour
       { status: 'arrived', period: { start, end } },
       { status: 'finished', period: { start: end, end } },
     ],
+    diagnosis: [
+      {
+        condition: { reference: `Condition/${e.condition.id}`, display: e.diagnosis.display },
+        use: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/diagnosis-role', code: 'DD', display: 'Discharge diagnosis' }] },
+        rank: 1,
+      },
+    ],
+  };
+}
+
+/** What a visit's diagnosis Condition says (ADR 0009). */
+export interface VisitCondition {
+  identifier: VisitIdentifier;
+  /** The Encounter create visit stored. */
+  encounter: RemoteIdentifier;
+  /** The patient create visit pinned. */
+  patient: IhsNumber;
+  diagnosis: Diagnosis;
+  /** The visit's `finishedAt`: when the diagnosis was recorded. */
+  finishedAt: Date;
+}
+
+/**
+ * The FHIR R4 Condition of a visit's principal diagnosis (#83): `active`, an
+ * `encounter-diagnosis`, the ICD-10 code and display the source system sent,
+ * on the visit's Encounter and patient, under the `condition/{org}`
+ * identifier with the visit's number, so search-then-create finds it.
+ */
+export function visitConditionResource(c: VisitCondition): FhirResource {
+  return {
+    resourceType: 'Condition',
+    identifier: [{ system: conditionSystem(c.identifier.organizationId), value: c.identifier.visitId }],
+    clinicalStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-clinical', code: 'active', display: 'Active' }] },
+    category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-category', code: 'encounter-diagnosis', display: 'Encounter Diagnosis' }] }],
+    code: { coding: [{ system: ICD_10_SYSTEM, code: c.diagnosis.code, display: c.diagnosis.display }] },
+    subject: { reference: `Patient/${c.patient}` },
+    encounter: { reference: `Encounter/${c.encounter.id}` },
+    recordedDate: platformTime(c.finishedAt),
   };
 }
 

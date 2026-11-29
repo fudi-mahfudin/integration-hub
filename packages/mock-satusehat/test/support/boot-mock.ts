@@ -89,6 +89,26 @@ export function encounter(visitKey = `V-${crypto.randomUUID()}`, overrides: Reco
   };
 }
 
+/**
+ * The Condition of a visit's discharge diagnosis, J00 (acute nasopharyngitis),
+ * on Encounter `encounterId`, under the `condition/{org}` identifier `visitKey`.
+ */
+export function condition(encounterId: string, visitKey: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const org = world.organization.id;
+  const [patient] = world.patients;
+  return {
+    resourceType: 'Condition',
+    identifier: [{ system: `http://sys-ids.kemkes.go.id/condition/${org}`, value: visitKey }],
+    clinicalStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-clinical', code: 'active', display: 'Active' }] },
+    category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-category', code: 'encounter-diagnosis', display: 'Encounter Diagnosis' }] }],
+    code: { coding: [{ system: 'http://hl7.org/fhir/sid/icd-10', code: 'J00', display: 'Acute nasopharyngitis [common cold]' }] },
+    subject: { reference: `Patient/${patient?.ihsNumber}` },
+    encounter: { reference: `Encounter/${encounterId}` },
+    recordedDate: '2026-03-02T02:00:00+00:00',
+    ...overrides,
+  };
+}
+
 /** The `id` of a created record, read from its 201 body. */
 export async function createdId(res: Response): Promise<string> {
   const body: unknown = await res.json();

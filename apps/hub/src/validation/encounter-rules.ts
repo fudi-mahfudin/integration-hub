@@ -10,7 +10,8 @@ const ENCOUNTER_SYSTEM_PREFIX = 'http://sys-ids.kemkes.go.id/encounter/';
 /**
  * The mandatory fields (rule dictionary 10117-10124 and the resource page's
  * stars), `+00:00` times not before the floor, `finished` needing an end
- * after its start (10121), and exactly one `encounter/{org}` identifier whose
+ * after its start (10121) and a diagnosis referencing a Condition (10457,
+ * #83), and exactly one `encounter/{org}` identifier whose
  * `{org}`, like the serviceProvider, is the case's organization.
  */
 export function checkEncounter(body: unknown, organizationId: OrganizationId, fail: Fail): void {
@@ -64,6 +65,10 @@ export function checkEncounter(body: unknown, organizationId: OrganizationId, fa
     if (period.end === undefined) fail('Encounter.period.end', 'is required when status is "finished" (10121)');
     else if (start !== undefined && end !== undefined && end <= start) {
       fail('Encounter.period.end', `must be later than period.start ${describe(period.start)}, got ${describe(period.end)} (10121)`);
+    }
+    const diagnoses = nonEmptyArray(body.diagnosis);
+    if (!diagnoses?.some((d) => isObject(d) && isReferenceTo(d.condition, 'Condition'))) {
+      fail('Encounter.diagnosis', `needs a condition referencing "Condition/{id}" when status is "finished", got ${describe(body.diagnosis)} (10457)`);
     }
   }
 

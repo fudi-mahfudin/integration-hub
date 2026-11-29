@@ -24,6 +24,7 @@ const EVENT_OF_STEP = {
   create_visit: 'visit.started',
   submit_prescription: 'prescription.written',
   submit_dispense: 'drug.dispensed',
+  record_diagnosis: 'visit.finished',
   update_visit: 'visit.finished',
 } as const;
 const isStepName = (value: unknown): value is keyof typeof EVENT_OF_STEP => typeof value === 'string' && value in EVENT_OF_STEP;
@@ -101,6 +102,7 @@ describe('traces: one visit followed from event arrival to each SATUSEHAT call (
     expect(attempts.map((s) => `${s.attributes.step}#${s.attributes.attempt}:${s.attributes.outcome}`).sort()).toEqual([
       'create_visit#1:failed',
       'create_visit#2:completed',
+      'record_diagnosis#1:completed',
       'submit_dispense#1:completed',
       'submit_prescription#1:completed',
       'update_visit#1:completed',
@@ -137,6 +139,7 @@ describe('traces: one visit followed from event arrival to each SATUSEHAT call (
     expect(under('create_visit', 'auth.token')).toHaveLength(1);
     expect(under('submit_prescription', 'kfa.lookup').length).toBeGreaterThan(0);
     expect(under('submit_prescription', 'satusehat.create')).toHaveLength(1);
+    expect(under('record_diagnosis', 'satusehat.create')).toHaveLength(1);
     expect(under('update_visit', 'satusehat.update')).toHaveLength(1);
     // A call that waited for the rate limit; one that didn't makes no span.
     const waits = spans.filter((s) => s.name === 'rate_limiter.wait' && attemptOf(s) !== undefined);
@@ -177,8 +180,8 @@ describe('traces: one visit followed from event arrival to each SATUSEHAT call (
     expect(caseSpans.length).toBeGreaterThan(30);
     for (const span of caseSpans) expect(span.attributes['case.id'], `${span.name} carries the case id`).toBe(caseId);
 
-    // The worker polled every 20ms while the case ran, but claimed five times.
-    expect(named('step.claim')).toHaveLength(5);
+    // The worker polled every 20ms while the case ran, but claimed six times: five steps, one retried.
+    expect(named('step.claim')).toHaveLength(6);
   });
 
   it('a reconciliation check of the case is its own trace, its searches under it, all carrying the case id', () => {

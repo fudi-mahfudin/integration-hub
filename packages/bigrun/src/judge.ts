@@ -105,7 +105,7 @@ const OPEN_STATES = new Set(['ready', 'in_flight', 'retry_wait']);
 /**
  * Judges a run. PASS only if every committed invariant holds: every answer
  * as expected, the batch drained, the hub-side case and step counts, each
- * manifest visit's four effects in order in the mock log, and empty
+ * manifest visit's five effects in order in the mock log, and empty
  * duplicate, out-of-order and overlap sections in the mock report.
  */
 export function judge(input: JudgeInput): Judgement {
@@ -140,7 +140,7 @@ export function judge(input: JudgeInput): Judgement {
     check('dead-lettered cases', hubSide.deadLetteredCases, casesOf('dead_lettered')),
     check('abandoned cases', hubSide.abandonedCases, casesOf('abandoned')),
     check('completed steps', hubSide.completedSteps, completedSteps),
-    check('visits with their four effects in order at the mock', visits.length, visits.length - mockSideMismatches.length),
+    check('visits with their five effects in order at the mock', visits.length, visits.length - mockSideMismatches.length),
     check('mock report: duplicate submissions', 0, mockReport.duplicates.length),
     check('mock report: out-of-order effects', 0, mockReport.outOfOrder.length),
     check('mock report: overlapping requests', 0, mockReport.overlap.length),

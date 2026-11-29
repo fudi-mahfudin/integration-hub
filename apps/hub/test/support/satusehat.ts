@@ -155,13 +155,19 @@ export function worldDrugDispensed(
   };
 }
 
+/** The diagnosis `worldVisitFinished()` sends: J00, acute nasopharyngitis. */
+export const WORLD_DIAGNOSIS = { code: 'J00', display: 'Acute nasopharyngitis [common cold]' };
+
+/** The system of the hub's `condition/{org}` business identifier, for the world's organization. */
+export const CONDITION_SYSTEM = `http://sys-ids.kemkes.go.id/condition/${world.organization.id}`;
+
 /** A `visit.finished` for `visit`, an hour after `worldVisitStarted()`'s start; `data` overrides are shallow-merged. */
 export function worldVisitFinished(visit: { visitId: string }, data: Record<string, unknown> = {}) {
   return {
     type: 'visit.finished',
     visitId: visit.visitId,
     occurredAt: '2026-03-02T09:00:00+07:00',
-    data: { finishedAt: '2026-03-02T09:00:00.500+07:00', ...data },
+    data: { finishedAt: '2026-03-02T09:00:00.500+07:00', diagnosis: WORLD_DIAGNOSIS, ...data },
   };
 }
 
@@ -223,6 +229,23 @@ export async function createEncounterAtMock(mockBaseUrl: URL, visitKey: string):
     location: [{ location: { reference: `Location/${location.id}` } }],
     statusHistory: [{ status: 'arrived', period: { start: '2026-03-02T01:00:00+00:00' } }],
     serviceProvider: { reference: `Organization/${world.organization.id}` },
+  });
+}
+
+/**
+ * Creates the J00 Condition of visit `visitKey` on Encounter `encounterId`
+ * straight at the mock, under the hub's `condition/{org}` identifier, as an
+ * earlier attempt of record diagnosis would have; resolves to its id.
+ */
+export function createConditionAtMock(mockBaseUrl: URL, encounterId: string, visitKey: string): Promise<string> {
+  return createAtMock(mockBaseUrl, 'Condition', {
+    resourceType: 'Condition',
+    identifier: [{ system: CONDITION_SYSTEM, value: visitKey }],
+    clinicalStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-clinical', code: 'active', display: 'Active' }] },
+    category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-category', code: 'encounter-diagnosis', display: 'Encounter Diagnosis' }] }],
+    code: { coding: [{ system: 'http://hl7.org/fhir/sid/icd-10', ...WORLD_DIAGNOSIS }] },
+    subject: { reference: `Patient/${worldVisit.patient.ihsNumber}` },
+    encounter: { reference: `Encounter/${encounterId}` },
   });
 }
 

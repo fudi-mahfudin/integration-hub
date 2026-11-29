@@ -125,6 +125,24 @@ export const storedMedicationDispense = defineTemplate(
   }),
 );
 
+/** A stored Condition as the 201 body of its create and as a search hit (#83). */
+export const storedCondition = defineTemplate(
+  'storedCondition',
+  {
+    tag: 'fhir-spec',
+    note: 'FHIR R4 create returns the stored resource with server-assigned id and meta',
+    fields: {
+      'meta.versionId': { tag: 'assumed', note: 'SATUSEHAT versionId format is unverified; the mock counts from "1"' },
+    },
+  },
+  (args: { body: fhir4.Condition; id: string; versionId: string; lastUpdated: Date }): fhir4.Condition => ({
+    ...args.body,
+    resourceType: 'Condition',
+    id: args.id,
+    meta: { versionId: args.versionId, lastUpdated: args.lastUpdated.toISOString() },
+  }),
+);
+
 /** A search result Bundle with 0, 1 or more hits. */
 export const searchBundle = defineTemplate(
   'searchBundle',

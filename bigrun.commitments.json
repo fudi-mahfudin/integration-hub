@@ -112,10 +112,10 @@
         "waitingCases": 0,
         "deadLetteredCases": 0,
         "abandonedCases": 0,
-        "completedSteps": 8000
+        "completedSteps": 10000
       },
       "mockSide": {
-        "effectsPerVisitInOrder": ["Encounter created", "MedicationRequest created", "MedicationDispense created", "Encounter updated"],
+        "effectsPerVisitInOrder": ["Encounter created", "MedicationRequest created", "MedicationDispense created", "Condition created", "Encounter updated"],
         "mockReportSectionsEmpty": ["duplicates", "outOfOrder", "overlap"]
       },
       "responses": {

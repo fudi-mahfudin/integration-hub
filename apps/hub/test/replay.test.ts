@@ -65,7 +65,7 @@ describe('replay: an operator resumes a dead-lettered case from its failed step 
 
     const dead = await until(caseId, deadLetteredAfter(1));
     expect(dead).toMatchObject({ deadLetterReason: 'MAPPING_MISSING', reasonClass: 'replayable', deadLetteredSince: expect.stringMatching(/Z$/) });
-    expect(dead.steps.map((s) => s.state)).toEqual(['completed', 'dead_lettered', 'blocked', 'blocked']);
+    expect(dead.steps.map((s) => s.state)).toEqual(['completed', 'dead_lettered', 'blocked', 'blocked', 'blocked']);
 
     const mapped = await adminRequest(hub().baseUrl, 'PUT', `v1/admin/mappings/drugs/${drugCode}`, {
       body: { source: 'simulator', kfaCode: '92000001', note: 'mapped while fixing a dead letter' },
@@ -82,7 +82,7 @@ describe('replay: an operator resumes a dead-lettered case from its failed step 
     });
 
     const done = await until(caseId, completed);
-    expect(done.steps.map((s) => s.state)).toEqual(['completed', 'completed', 'completed', 'completed']);
+    expect(done.steps.map((s) => s.state)).toEqual(['completed', 'completed', 'completed', 'completed', 'completed']);
     // The completed step and its remote id are untouched; the failed step's attempts keep their numbers.
     expect(done.steps[0]).toMatchObject({ attempts: 1, remote: dead.steps[0]?.remote });
     expect(done.steps[1]?.attemptLog).toEqual([
@@ -96,6 +96,7 @@ describe('replay: an operator resumes a dead-lettered case from its failed step 
       'Encounter created',
       'MedicationRequest created',
       'MedicationDispense created',
+      'Condition created',
       'Encounter updated',
     ]);
     expect(await hub().mock.client.report()).toMatchObject({ duplicates: [], outOfOrder: [] });
@@ -173,7 +174,7 @@ describe('replay: an operator resumes a dead-lettered case from its failed step 
 
     expect(res.status).toBe(200);
     const view = caseViewSchema.parse(await res.json());
-    expect(view.steps.map((s) => s.state)).toEqual(['completed', 'abandoned', 'abandoned', 'abandoned']);
+    expect(view.steps.map((s) => s.state)).toEqual(['completed', 'abandoned', 'abandoned', 'abandoned', 'abandoned']);
     expect(view).toMatchObject({ status: 'abandoned', deadLetterReason: null, deadLetteredSince: null });
     expect(view.abandonment).toMatchObject({
       note: 'the drug was never stocked',

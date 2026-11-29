@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Diagnosis, Icd10Code } from '../ingestion/event-schema.js';
 import { parseKfaProduct, type KfaCode, type KfaProduct } from '../kfa/kfa-product.js';
 import type { IhsNumber, LocationId } from '../satusehat/client.js';
 import type { StepName } from './case-model.js';
@@ -40,13 +41,23 @@ export interface SubmitDispensePins extends KfaProductPins {
 }
 
 /**
+ * What a completed record diagnosis sent (#83): the patient create visit
+ * pinned, and the diagnosis. Update visit names the diagnosis it references
+ * from these.
+ */
+export interface RecordDiagnosisPins {
+  patientIhsNumber: IhsNumber;
+  diagnosis: Diagnosis;
+}
+
+/**
  * What a completed update visit sent (#31): the patient, practitioner and
  * Location create visit pinned, re-sent on the same Encounter.
  */
 export type UpdateVisitPins = CreateVisitPins;
 
 /** A step's pins. */
-export type StepPins = CreateVisitPins | SubmitPrescriptionPins | SubmitDispensePins | UpdateVisitPins;
+export type StepPins = CreateVisitPins | SubmitPrescriptionPins | SubmitDispensePins | RecordDiagnosisPins | UpdateVisitPins;
 
 const createVisitPinsSchema = z.object({
   patientIhsNumber: z.string().min(1),
@@ -67,7 +78,29 @@ export function readPins(step: StepName, stored: unknown): StepPins {
       return readSubmitPrescriptionPins(stored);
     case 'submit_dispense':
       return readSubmitDispensePins(stored);
+    case 'record_diagnosis':
+      return readRecordDiagnosisPins(stored);
   }
+}
+
+const recordDiagnosisPinsSchema = z.object({
+  patientIhsNumber: z.string().min(1),
+  diagnosis: z.object({ code: z.string().min(1), display: z.string().min(1) }),
+});
+
+/**
+ * Reads a record diagnosis's stored pins back.
+ * @throws Error when the stored value is not record diagnosis pins, which means the row was changed outside the hub.
+ */
+export function readRecordDiagnosisPins(stored: unknown): RecordDiagnosisPins {
+  const parsed = recordDiagnosisPinsSchema.safeParse(stored);
+  if (!parsed.success) throw new Error(`stored record diagnosis pins do not match their schema at ${pinProblems(parsed.error)}`);
+  const { patientIhsNumber, diagnosis } = parsed.data;
+  return {
+    // Written only by lease-fenced completion, from the IHS number and the ingest-checked ICD-10 code the step sent.
+    patientIhsNumber: patientIhsNumber as IhsNumber,
+    diagnosis: { code: diagnosis.code as Icd10Code, display: diagnosis.display },
+  };
 }
 
 /**

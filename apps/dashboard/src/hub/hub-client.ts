@@ -13,9 +13,9 @@ export const CASE_STATUSES = ['waiting', 'active', 'dead_lettered', 'completed',
 /** A case's status: `waiting`, `active`, `dead_lettered`, `completed` or `abandoned`. */
 export type CaseStatus = (typeof CASE_STATUSES)[number];
 
-/** The names of a case's four steps, in order. */
-export const STEP_NAMES = ['create_visit', 'submit_prescription', 'submit_dispense', 'update_visit'] as const;
-/** One of a case's four steps. */
+/** The names of a case's five steps, in order (ADR 0009). */
+export const STEP_NAMES = ['create_visit', 'submit_prescription', 'submit_dispense', 'record_diagnosis', 'update_visit'] as const;
+/** One of a case's five steps. */
 export type StepName = (typeof STEP_NAMES)[number];
 
 /** What an operator can do about a dead-letter reason: replay after fixing the cause, or abandon. */

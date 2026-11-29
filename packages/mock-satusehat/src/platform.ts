@@ -1,5 +1,5 @@
 // The mock SATUSEHAT itself: tokens, searches, the KFA v2 product lookup and
-// Encounter, MedicationRequest and MedicationDispense create, Encounter update, answered
+// Encounter, MedicationRequest, MedicationDispense and Condition create, Encounter update, answered
 // from the world dataset and the records it holds. Each handler returns the
 // response and what it did; the server logs it. All state is in memory.
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -7,6 +7,7 @@ import type { Clock } from './clock.js';
 import type { Effect } from './submission-log.js';
 import * as templates from './templates/index.js';
 import { MOTHER_NIK_SYSTEM, NIK_SYSTEM } from './templates/resources.js';
+import { validateCondition } from './validation/condition.js';
 import { validateEncounter } from './validation/encounter.js';
 import { validateMedicationDispense } from './validation/medication-dispense.js';
 import { validateMedicationRequest } from './validation/medication-request.js';
@@ -59,7 +60,7 @@ export function noEffect(resourceType: string | null): About & { effect: 'none' 
 }
 
 /** The record types the mock stores, and so the types `/__mock/records` can delete, patch and insert. */
-export const RECORD_TYPES = ['Encounter', 'MedicationRequest', 'MedicationDispense'] as const;
+export const RECORD_TYPES = ['Encounter', 'MedicationRequest', 'MedicationDispense', 'Condition'] as const;
 
 /** A record type the mock stores. */
 export type RecordType = (typeof RECORD_TYPES)[number];
@@ -71,6 +72,7 @@ export function isRecordType(type: unknown): type is RecordType {
 
 const ENCOUNTER_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/encounter\/\d+$/;
 const PRESCRIPTION_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/prescription\/\d+$/;
+const CONDITION_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/condition\/\d+$/;
 
 /** In-memory SATUSEHAT state and behaviour. */
 export class Platform {
@@ -80,6 +82,7 @@ export class Platform {
   private encounters: fhir4.Encounter[] = [];
   private medicationRequests: fhir4.MedicationRequest[] = [];
   private medicationDispenses: fhir4.MedicationDispense[] = [];
+  private conditions: fhir4.Condition[] = [];
 
   constructor(
     private readonly baseWorld: World,
@@ -97,6 +100,7 @@ export class Platform {
     this.encounters = [];
     this.medicationRequests = [];
     this.medicationDispenses = [];
+    this.conditions = [];
   }
 
   /** Adds entries to the world until the next reset. Entries that clash with existing ones are kept, so tests can make a lookup ambiguous. */
@@ -230,6 +234,16 @@ export class Platform {
         businessIdentifier: `${identifier.system}|${identifier.value}`,
       });
     }
+    if (resourceType === 'Condition' && identifier && CONDITION_SYSTEM.test(identifier.system)) {
+      const hits = this.conditions.filter((c) =>
+        c.identifier?.some((i) => i.system === identifier.system && i.value === identifier.value),
+      );
+      const [first] = hits;
+      return answer(hits, {
+        visitKey: first ? this.visitKeyOf(first.encounter?.reference) : null,
+        businessIdentifier: `${identifier.system}|${identifier.value}`,
+      });
+    }
     return {
       status: 400,
       body: templates.unsupportedSearch(resourceType, [...params].map(([k, v]) => `${k}=${v}`)),
@@ -303,7 +317,8 @@ export class Platform {
   /**
    * `PUT /Encounter/{id}`. A valid Encounter for a record the mock holds,
    * whose `id` is the record's and whose visit identifier is unchanged,
-   * replaces it with `meta.versionId` bumped. Every applied PUT counts, even
+   * replaces it with `meta.versionId` bumped. Each `diagnosis` must reference
+   * a Condition the mock holds on this Encounter (`REFERENCE_NOT_FOUND`, #83). Every applied PUT counts, even
    * one that changes no field, so a second update of a visit shows in the
    * report. An unknown id is 404.
    */
@@ -333,6 +348,15 @@ export class Platform {
     const sent = findIdentifier(body, ENCOUNTER_SYSTEM);
     if (isRecord(body) && body.id !== id) {
       violations.push({ code: 'PAYLOAD_INVALID', path: 'Encounter.id', message: `Encounter.id must be "${id}", the id in the URL, got ${JSON.stringify(body.id)}` });
+    }
+    for (const conditionId of diagnosisConditionIds(body)) {
+      if (!this.conditions.some((c) => c.id === conditionId && c.encounter?.reference === `Encounter/${id}`)) {
+        violations.push({
+          code: 'REFERENCE_NOT_FOUND',
+          path: 'Encounter.diagnosis',
+          message: `Encounter.diagnosis references Condition "${conditionId}", which the platform does not hold for Encounter/${id}`,
+        });
+      }
     }
     if (sent && (sent.system !== heldIdentifier?.system || sent.value !== heldIdentifier.value)) {
       violations.push({
@@ -448,6 +472,47 @@ export class Platform {
   }
 
   /**
+   * `POST /Condition` (#83). A valid encounter diagnosis on an Encounter the
+   * mock holds is stored with a new id and `meta.versionId` "1"; one on an
+   * unknown Encounter is rejected with `REFERENCE_NOT_FOUND`. A second create
+   * for the same `condition/{org}` identifier is stored too, so the duplicate
+   * shows in the report. Logged under the visit of the Encounter it references.
+   */
+  createCondition(body: unknown): PendingRequest {
+    return { about: this.conditionAbout(body), apply: () => this.applyCreateCondition(body) };
+  }
+
+  private conditionAbout(body: unknown): About {
+    const identifier = findIdentifier(body, CONDITION_SYSTEM);
+    const encounterReference = isRecord(body) && isRecord(body.encounter) ? body.encounter.reference : undefined;
+    return {
+      resourceType: 'Condition',
+      visitKey: this.visitKeyOf(encounterReference),
+      businessIdentifier: identifier ? `${identifier.system}|${identifier.value}` : null,
+    };
+  }
+
+  private applyCreateCondition(body: unknown): PlatformResponse {
+    const about = this.conditionAbout(body);
+    const violations = validateCondition(body, {
+      organizationId: this.world.organization.id,
+      encounterExists: (id) => this.encounters.some((e) => e.id === id),
+    });
+    if (violations.length > 0) {
+      return { status: 400, body: templates.payloadRejected(violations), effect: 'none', ...about };
+    }
+    const stored = templates.storedCondition({
+      // validateCondition accepted it, so it has every field the mock relies on.
+      body: body as fhir4.Condition,
+      id: randomUUID(),
+      versionId: '1',
+      lastUpdated: this.clock(),
+    });
+    this.conditions.push(stored);
+    return { status: 201, body: stored, effect: 'created', ...about };
+  }
+
+  /**
    * `DELETE /__mock/records/{type}/{id}`: the record is gone, so later
    * searches miss it, a PUT of it gets 404 and a reference to it
    * `REFERENCE_NOT_FOUND`. Logged as an admin entry under the record's visit.
@@ -525,19 +590,23 @@ export class Platform {
         return this.medicationRequests;
       case 'MedicationDispense':
         return this.medicationDispenses;
+      case 'Condition':
+        return this.conditions;
     }
   }
 
-  /** What a stored record is about: its visit, and its business identifier (visit or prescription). */
+  /** What a stored record is about: its visit, and its business identifier (visit, prescription or condition). */
   private aboutRecord(record: fhir4.Resource): About {
     const fields: Record<string, unknown> = { ...record };
     const reference = (field: unknown) => (isRecord(field) ? field.reference : undefined);
-    const identifier =
-      record.resourceType === 'Encounter' ? findIdentifier(fields, ENCOUNTER_SYSTEM) : findIdentifier(fields, PRESCRIPTION_SYSTEM);
+    const identifier = findIdentifier(
+      fields,
+      record.resourceType === 'Encounter' ? ENCOUNTER_SYSTEM : record.resourceType === 'Condition' ? CONDITION_SYSTEM : PRESCRIPTION_SYSTEM,
+    );
     const visitKey =
       record.resourceType === 'Encounter'
         ? identifier?.value ?? null
-        : this.visitKeyOf(reference(record.resourceType === 'MedicationRequest' ? fields.encounter : fields.context));
+        : this.visitKeyOf(reference(record.resourceType === 'MedicationDispense' ? fields.context : fields.encounter));
     return {
       resourceType: record.resourceType,
       visitKey,
@@ -555,6 +624,16 @@ export class Platform {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The ids of the Conditions a submitted Encounter's `diagnosis` references, read leniently. */
+function diagnosisConditionIds(body: unknown): string[] {
+  if (!isRecord(body) || !Array.isArray(body.diagnosis)) return [];
+  // Array.isArray narrows to any[]; unknown[] keeps every element checked below.
+  return (body.diagnosis as unknown[]).flatMap((d) => {
+    const reference = isRecord(d) && isRecord(d.condition) ? d.condition.reference : undefined;
+    return typeof reference === 'string' && reference.startsWith('Condition/') ? [reference.slice('Condition/'.length)] : [];
+  });
 }
 
 /** RFC 7386 JSON merge patch: objects merge key by key, `null` removes a key, anything else replaces. */

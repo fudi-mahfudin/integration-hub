@@ -47,8 +47,12 @@ A case an operator has deliberately ended without completing it, because it can 
 _Avoid_: Cancelled case, closed case, expired case
 
 **Step**:
-One ordered submission to SATUSEHAT within a case: create visit, submit prescription, submit dispense, update visit.
+One ordered submission to SATUSEHAT within a case: create visit, submit prescription, submit dispense, record diagnosis, update visit. `visit.finished` releases the last two (ADR 0009).
 _Avoid_: Task, job, stage
+
+**Diagnosis**:
+A visit's principal diagnosis as the source system sends it on `visit.finished`: an ICD-10 code and its display. The record diagnosis step records it at SATUSEHAT as a Condition, which update visit references as the finished Encounter's `diagnosis` (ADR 0009). One per visit.
+_Avoid_: Condition (that is its SATUSEHAT record), problem, complaint
 
 **Current step**:
 A case's earliest step that is not completed: the one its status is derived from. A completed case has none.
@@ -87,7 +91,7 @@ What the hub knows about a KFA code: its level, its parent virtual product (for 
 _Avoid_: KFA cache (a cache may lose a value; KFA details are kept), KFA mapping (a mapping is the operator's local code → KFA code)
 
 **Attempt log**:
-A step's append-only record of its attempts: when each started and ended, its outcome, error code and HTTP status, the values it used, how each person was found, and every validation violation.
+A step's append-only record of its attempts (the database rejects updates and deletes; migration 0014 alone renumbered update visit's attempts from step 4 to 5, ADR 0009): when each started and ended, its outcome, error code and HTTP status, the values it used, how each person was found, and every validation violation.
 _Avoid_: Submission log (that is the mock SATUSEHAT's record of requests), history, audit log
 
 **Pin**:
@@ -233,7 +237,7 @@ A big run started with `--official` from a clean tree whose commitments file is 
 _Avoid_: Real run, production run
 
 **Manifest**:
-What a big run expects, written before its first send: every planned visit with the four effects it must leave at SATUSEHAT, and every planned send with its idempotency key, timing and body hash. Both the hub-side and the mock-side checks are judged against it.
+What a big run expects, written before its first send: every planned visit with the five effects it must leave at SATUSEHAT, and every planned send with its idempotency key, timing and body hash. Both the hub-side and the mock-side checks are judged against it.
 _Avoid_: Plan (the simulator's plan holds the bodies; the manifest is the expected outcome), expectations file
 
 **Load test**:

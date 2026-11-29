@@ -16,6 +16,7 @@ const writes = [
   { step: 'create_visit', method: 'POST', resourceType: 'Encounter', effect: 'Encounter created' },
   { step: 'submit_prescription', method: 'POST', resourceType: 'MedicationRequest', effect: 'MedicationRequest created' },
   { step: 'submit_dispense', method: 'POST', resourceType: 'MedicationDispense', effect: 'MedicationDispense created' },
+  { step: 'record_diagnosis', method: 'POST', resourceType: 'Condition', effect: 'Condition created' },
   { step: 'update_visit', method: 'PUT', resourceType: 'Encounter', effect: 'Encounter updated' },
 ] as const;
 

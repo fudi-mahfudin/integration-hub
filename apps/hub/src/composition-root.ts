@@ -49,6 +49,7 @@ import { createSatusehatTransport, type AttemptCalls } from './satusehat/transpo
 import { createVisit } from './steps/create-visit.js';
 import { submitDispense } from './steps/submit-dispense.js';
 import { submitPrescription } from './steps/submit-prescription.js';
+import { recordDiagnosis } from './steps/record-diagnosis.js';
 import { updateVisit } from './steps/update-visit.js';
 import { createWorkerLoop } from './worker/worker.js';
 import { ADMIN_KEY, CASES, CLOCK, DATABASE, INGEST, LOG, METRICS, READINESS, RECONCILIATION, SOURCE_SYSTEMS } from './tokens.js';
@@ -301,6 +302,7 @@ export async function createWorker(config: HubConfig, runtime: HubRuntime): Prom
       create_visit: (step, calls) => createVisit({ db, ...clientsFor(calls), ihsCache }, step),
       submit_prescription: (step, calls) => submitPrescription({ db, ...clientsFor(calls), clock, ihsCache }, step),
       submit_dispense: (step, calls) => submitDispense({ db, ...clientsFor(calls), clock, ihsCache }, step),
+      record_diagnosis: (step, calls) => recordDiagnosis({ db, ...clientsFor(calls) }, step),
       update_visit: (step, calls) => updateVisit({ db, ...clientsFor(calls) }, step),
     },
     breakers: Object.values(breakers),

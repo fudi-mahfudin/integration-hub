@@ -407,8 +407,28 @@ function visitEvents(random: SeededRandom, visit: VisitFacts): Record<EventType,
       batch: { lot: `LOT-${String(random.int(0, 999_999)).padStart(6, '0')}`, expiry: expiry.toISOString().slice(0, 10) },
       ...(visit.substitution ? { substitution: { reasonCode: random.pick(SUBSTITUTION_REASONS) } } : {}),
     }),
-    'visit.finished': body('visit.finished', finishedAt, { finishedAt: wib(finishedAt) }),
+    'visit.finished': body('visit.finished', finishedAt, { finishedAt: wib(finishedAt), diagnosis: diagnosisOf(visit.visitId) }),
   };
+}
+
+/** Common outpatient diagnoses (ICD-10) the simulated visits finish with (#83). */
+const DIAGNOSES = [
+  { code: 'J00', display: 'Acute nasopharyngitis [common cold]' },
+  { code: 'K30', display: 'Dyspepsia' },
+  { code: 'I10', display: 'Essential (primary) hypertension' },
+  { code: 'E11.9', display: 'Type 2 diabetes mellitus without complications' },
+  { code: 'A09.0', display: 'Other and unspecified gastroenteritis and colitis of infectious origin' },
+] as const;
+
+/**
+ * The visit's diagnosis, chosen from its visit number rather than the seeded
+ * random stream, so adding it changed no other value of a plan.
+ */
+function diagnosisOf(visitId: VisitId): (typeof DIAGNOSES)[number] {
+  let hash = 0;
+  for (const char of visitId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  // The modulus keeps the index within the list.
+  return DIAGNOSES[hash % DIAGNOSES.length] as (typeof DIAGNOSES)[number];
 }
 
 /** An instant written in WIB with its offset, as the source system writes times: `2026-03-02T08:00:00+07:00`. */

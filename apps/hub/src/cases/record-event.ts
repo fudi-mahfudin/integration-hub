@@ -8,7 +8,7 @@ import {
   deriveStatus,
   openingSteps,
   STEPS,
-  stepForEvent,
+  stepsForEvent,
   type CaseId,
   type CaseStatus,
   type EventType,
@@ -136,16 +136,18 @@ export async function recordEvent(
   else await checkVisitPeriod(trx, id, event.type, event.visitTime);
 
   const steps = await readSteps(trx, id);
-  const seq = stepForEvent(event.type).seq;
-  const after = applyEventArrival(steps, seq);
-  const arrived = after.find((s) => s.seq === seq);
-  if (!arrived) throw new Error(`case ${id} has no step ${seq}`);
-  await trx
-    .updateTable('step')
-    .set({ state: arrived.state, updated_at: now })
-    .where('case_id', '=', id)
-    .where('seq', '=', seq)
-    .execute();
+  const seqs = stepsForEvent(event.type).map((s) => s.seq);
+  const after = applyEventArrival(steps, seqs);
+  for (const seq of seqs) {
+    const arrived = after.find((s) => s.seq === seq);
+    if (!arrived) throw new Error(`case ${id} has no step ${seq}`);
+    await trx
+      .updateTable('step')
+      .set({ state: arrived.state, updated_at: now })
+      .where('case_id', '=', id)
+      .where('seq', '=', seq)
+      .execute();
+  }
 
   const caseStatus = await writeCaseStatus(trx, id, after, now);
   // Postgres generated this uuid for the case; it is a case id by construction.

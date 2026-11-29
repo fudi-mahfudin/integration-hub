@@ -9,7 +9,7 @@ import { SatusehatRequestError } from '../satusehat/errors.js';
 import { platformTime } from '../satusehat/platform-time.js';
 import { finishedEncounterResource } from '../satusehat/resources.js';
 import { validateStepPayload } from '../validation/validation.js';
-import { readCompletedCreateVisit } from './completed-steps.js';
+import { readCompletedCreateVisit, readCompletedDiagnosis } from './completed-steps.js';
 import { AttemptFailed, newAttemptFacts, rejected, type AttemptFacts, type StepOutcome } from './step-outcome.js';
 
 /** What update visit reads and calls. */
@@ -23,7 +23,8 @@ type UpdateVisitAttempt = AttemptFacts & { valuesUsed: Partial<UpdateVisitPins> 
 /**
  * One attempt at update visit: rebuilds the Encounter create visit stored
  * from the values it pinned and the recorded `visit.started`, now `finished`
- * at the recorded `finishedAt`, and has the Validation module check it. Then
+ * at the recorded `finishedAt` with the Condition record diagnosis stored as
+ * its diagnosis (ADR 0009), and has the Validation module check it. Then
  * search-then-update, as search-then-create does for the other steps (ADR
  * 0005): the visit's `encounter/{org}` identifier must find exactly the
  * stored Encounter; if it is already `finished` at this end, a previous
@@ -59,6 +60,7 @@ async function attemptUpdateVisit(deps: UpdateVisitDeps, step: ClaimedStep, atte
   const { finishedAt } = readVisitFinished(envelopeOf('visit.finished'));
   const { encounter: stored, pins } = await readCompletedCreateVisit(db, step);
   Object.assign(attempt.valuesUsed, pins);
+  const diagnosed = await readCompletedDiagnosis(db, step);
 
   const identifier = { organizationId: step.organizationId, visitId: step.visitId };
   const encounter = finishedEncounterResource({
@@ -70,6 +72,8 @@ async function attemptUpdateVisit(deps: UpdateVisitDeps, step: ClaimedStep, atte
     location: pins.locationId,
     startedAt: started.startedAt,
     finishedAt,
+    condition: diagnosed.condition,
+    diagnosis: diagnosed.pins.diagnosis,
   });
   attempt.violations = validateStepPayload({
     step: 'update_visit',

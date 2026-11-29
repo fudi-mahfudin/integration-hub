@@ -86,6 +86,7 @@ describe('ordering: a visit’s steps are released strictly in order, whatever o
         'Encounter created',
         'MedicationRequest created',
         'MedicationDispense created',
+        'Condition created',
         'Encounter updated',
       ]);
       for (const entry of entries) {

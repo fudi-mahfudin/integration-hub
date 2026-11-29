@@ -14,18 +14,23 @@ export type PrescriptionId = Brand<string, 'PrescriptionId'>;
 /** The source system's number for a prescription's drug item: the `prescription-item/{org}` identifier's value (#6). */
 export type PrescriptionItemId = Brand<string, 'PrescriptionItemId'>;
 
-/** The four source event types, 1:1 with the steps (#6). */
+/** The four source event types; each releases its steps (#6), `visit.finished` two of them (ADR 0009). */
 export const EVENT_TYPES = ['visit.started', 'prescription.written', 'drug.dispensed', 'visit.finished'] as const;
 
 /** A source event type. */
 export type EventType = (typeof EVENT_TYPES)[number];
 
-/** The four steps in order, each released by its own event type (#6). `seq` is the step's position. */
+/**
+ * The five steps in order, each released by its event type (#6): record
+ * diagnosis and update visit both by `visit.finished` (ADR 0009). `seq` is
+ * the step's position.
+ */
 export const STEPS = [
   { seq: 1, name: 'create_visit', eventType: 'visit.started' },
   { seq: 2, name: 'submit_prescription', eventType: 'prescription.written' },
   { seq: 3, name: 'submit_dispense', eventType: 'drug.dispensed' },
-  { seq: 4, name: 'update_visit', eventType: 'visit.finished' },
+  { seq: 4, name: 'record_diagnosis', eventType: 'visit.finished' },
+  { seq: 5, name: 'update_visit', eventType: 'visit.finished' },
 ] as const satisfies readonly { seq: number; name: string; eventType: EventType }[];
 
 /** A step's name. */
@@ -53,7 +58,7 @@ export type RemoteId = Brand<string, 'RemoteId'>;
 
 /** A step's record at SATUSEHAT: its resource type, remote identifier and `meta.versionId` (#10). */
 export interface RemoteIdentifier {
-  type: 'Encounter' | 'MedicationRequest' | 'MedicationDispense';
+  type: 'Encounter' | 'MedicationRequest' | 'MedicationDispense' | 'Condition';
   id: RemoteId;
   /** `meta.versionId`, when SATUSEHAT sends one. */
   version: string | null;
@@ -86,30 +91,31 @@ export interface StepView {
   state: StepState;
 }
 
-/** The steps of a case just opened: all four exist at once, none has its event yet (#8). */
+/** The steps of a case just opened: all five exist at once, none has its event yet (#8). */
 export function openingSteps(): StepView[] {
   return STEPS.map((s) => ({ seq: s.seq, state: 'awaiting_event' }));
 }
 
-/** The step a source event of `type` releases. */
-export function stepForEvent(type: EventType): (typeof STEPS)[number] {
-  const step = STEPS.find((s) => s.eventType === type);
-  if (!step) throw new Error(`no step for event type "${type}"`);
-  return step;
+/** The steps a source event of `type` releases, in order. */
+export function stepsForEvent(type: EventType): (typeof STEPS)[number][] {
+  const steps = STEPS.filter((s) => s.eventType === type);
+  if (steps.length === 0) throw new Error(`no step for event type "${type}"`);
+  return steps;
 }
 
 /**
- * Applies the arrival of the source event for step `seq` (#8): if that step is
- * the current step and awaiting its event it becomes `ready`, otherwise `blocked`.
+ * Applies the arrival of the source event for steps `seqs` (#8): the one that
+ * is the current step becomes `ready`, the others `blocked`. Every one of
+ * them must be awaiting its event.
  */
-export function applyEventArrival(steps: readonly StepView[], seq: number): StepView[] {
+export function applyEventArrival(steps: readonly StepView[], seqs: readonly number[]): StepView[] {
   const current = currentStep(steps);
   return steps.map((s): StepView => {
-    if (s.seq !== seq) return s;
+    if (!seqs.includes(s.seq)) return s;
     if (s.state !== 'awaiting_event') {
-      throw new Error(`invariant broken: an event arrived for step ${seq}, which is ${s.state}, not awaiting_event`);
+      throw new Error(`invariant broken: an event arrived for step ${s.seq}, which is ${s.state}, not awaiting_event`);
     }
-    return { seq, state: current?.seq === seq ? 'ready' : 'blocked' };
+    return { seq: s.seq, state: current?.seq === s.seq ? 'ready' : 'blocked' };
   });
 }
 

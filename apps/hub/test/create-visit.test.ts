@@ -69,6 +69,7 @@ describe('create visit: an accepted visit.started becomes an Encounter at the mo
         },
         { step: 'submit_prescription', state: 'awaiting_event', remote: null },
         { step: 'submit_dispense', state: 'awaiting_event', remote: null },
+        { step: 'record_diagnosis', state: 'awaiting_event', remote: null },
         { step: 'update_visit', state: 'awaiting_event', remote: null },
       ],
     });
@@ -176,6 +177,7 @@ describe('create visit: an accepted visit.started becomes an Encounter at the mo
       ['create_visit', 'dead_lettered'],
       ['submit_prescription', 'awaiting_event'],
       ['submit_dispense', 'awaiting_event'],
+      ['record_diagnosis', 'awaiting_event'],
       ['update_visit', 'awaiting_event'],
     ]);
     expect(view.steps[0]).toMatchObject({ deadLetterReason: 'REMOTE_RECORD_AMBIGUOUS', remote: null });
@@ -192,7 +194,7 @@ describe('create visit: an accepted visit.started becomes an Encounter at the mo
     const view = await settled(await send(event));
 
     expect(view.status).toBe('dead_lettered');
-    expect(view.steps.map((s) => s.state)).toEqual(['dead_lettered', 'awaiting_event', 'awaiting_event', 'awaiting_event']);
+    expect(view.steps.map((s) => s.state)).toEqual(['dead_lettered', 'awaiting_event', 'awaiting_event', 'awaiting_event', 'awaiting_event']);
     expect(view.steps[0]).toMatchObject({ state: 'dead_lettered', deadLetterReason: 'MAPPING_MISSING', pins: null, remote: null });
     expect(view.steps[0]?.attemptLog).toEqual([
       expect.objectContaining({

@@ -5,8 +5,8 @@ import { createHash } from 'node:crypto';
 import type { Override, RunKind } from './settings.js';
 import type { BigRunCommitments } from './settings.js';
 
-/** The four effects, in order, every visit must leave at SATUSEHAT. */
-export const EXPECTED_EFFECTS = ['Encounter created', 'MedicationRequest created', 'MedicationDispense created', 'Encounter updated'] as const;
+/** The five effects, in order, every visit must leave at SATUSEHAT (ADR 0009). */
+export const EXPECTED_EFFECTS = ['Encounter created', 'MedicationRequest created', 'MedicationDispense created', 'Condition created', 'Encounter updated'] as const;
 
 /** A planned visit and what it must leave at SATUSEHAT. */
 export interface ManifestVisit {

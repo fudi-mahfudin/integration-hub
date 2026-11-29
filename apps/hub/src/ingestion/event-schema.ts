@@ -163,9 +163,23 @@ const drugDispensedData = z.object({
   substitution: z.object({ reasonCode: substitutionReason }).optional(),
 });
 
-/** The end of a visit (#6); checked against its start once both are recorded. */
+/** An ICD-10 code as written: a capital letter, two digits, then optionally a dot and up to four more characters. */
+const ICD_10_CODE = /^[A-Z]\d{2}(\.[0-9A-Z]{1,4})?$/;
+
+/** An ICD-10 code, checked for shape only: whether it exists is SATUSEHAT's to say (ADR 0009). */
+export type Icd10Code = Brand<string, 'Icd10Code'>;
+
+/** The visit's principal diagnosis (#83, ADR 0009), recorded at SATUSEHAT as a Condition. */
+const diagnosis = z.object({
+  // Branded once its shape is checked.
+  code: z.string().regex(ICD_10_CODE, 'must be an ICD-10 code such as J00 or A09.0').transform((code) => code as Icd10Code),
+  display: text(250),
+});
+
+/** The end of a visit (#6) and its diagnosis (#83); `finishedAt` is checked against its start once both are recorded. */
 const visitFinishedData = z.object({
   finishedAt: sourceTime({ floor: true }),
+  diagnosis,
 });
 
 /** The event types ingest accepts, each with its `data` schema. */
@@ -190,7 +204,11 @@ const envelope = z.object({
 const visitStartedEnvelope = envelope.extend({ type: z.literal('visit.started'), data: visitStartedData });
 const prescriptionWrittenEnvelope = envelope.extend({ type: z.literal('prescription.written'), data: prescriptionWrittenData });
 const drugDispensedEnvelope = envelope.extend({ type: z.literal('drug.dispensed'), data: drugDispensedData });
-const visitFinishedEnvelope = envelope.extend({ type: z.literal('visit.finished'), data: visitFinishedData });
+/** As stored: a `visit.finished` recorded before #83 (migration 0014) has no diagnosis. */
+const storedVisitFinishedEnvelope = envelope.extend({
+  type: z.literal('visit.finished'),
+  data: visitFinishedData.extend({ diagnosis: diagnosis.optional() }),
+});
 
 /**
  * Checks a request body against the source event schema and returns the event
@@ -418,9 +436,17 @@ export function readDrugDispensed(storedEnvelope: unknown): DrugDispensedFacts {
   };
 }
 
-/** The fields of a recorded `visit.finished` that the update visit step sends. */
+/** A visit's principal diagnosis, as the source system sent it (#83). */
+export interface Diagnosis {
+  code: Icd10Code;
+  display: string;
+}
+
+/** The fields of a recorded `visit.finished` that record diagnosis and update visit send. */
 export interface VisitFinishedFacts {
   finishedAt: Date;
+  /** Null only for a `visit.finished` recorded before diagnoses were required (migration 0014, ADR 0009). */
+  diagnosis: Diagnosis | null;
 }
 
 /**
@@ -428,9 +454,10 @@ export interface VisitFinishedFacts {
  * schema at ingest, so a failure here means the stored row was changed.
  */
 export function readVisitFinished(storedEnvelope: unknown): VisitFinishedFacts {
-  const parsed = visitFinishedEnvelope.safeParse(storedEnvelope);
+  const parsed = storedVisitFinishedEnvelope.safeParse(storedEnvelope);
   if (!parsed.success) {
     throw new Error(`a stored visit.finished no longer matches its schema: ${parsed.error.issues.map((i) => pointer(i.path)).join(', ')}`);
   }
-  return { finishedAt: sourceInstant(parsed.data.data.finishedAt, 'a stored finishedAt') };
+  const { finishedAt, diagnosis: sent } = parsed.data.data;
+  return { finishedAt: sourceInstant(finishedAt, 'a stored finishedAt'), diagnosis: sent ?? null };
 }

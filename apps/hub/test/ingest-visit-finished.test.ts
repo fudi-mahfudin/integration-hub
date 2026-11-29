@@ -26,7 +26,7 @@ describe('ingest: visit.finished', () => {
   };
   const problemOf = async (res: Response) => problemSchema.parse(await res.json());
 
-  it('accepts a visit.finished after its visit started, its step blocked behind the earlier steps', async () => {
+  it('accepts a visit.finished after its visit started, its two steps blocked behind the earlier steps', async () => {
     const visitId = newVisitId();
     await postEvent(hub.baseUrl, { body: visitStarted({ visitId }) });
 
@@ -35,7 +35,7 @@ describe('ingest: visit.finished', () => {
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ visitId, type: 'visit.finished', caseStatus: 'active' });
     const view = await caseOf(res);
-    expect(view.steps.map((s) => s.state)).toEqual(['ready', 'awaiting_event', 'awaiting_event', 'blocked']);
+    expect(view.steps.map((s) => s.state)).toEqual(['ready', 'awaiting_event', 'awaiting_event', 'blocked', 'blocked']);
     expectAtMostOneStepInMotion(view);
   });
 
@@ -47,13 +47,18 @@ describe('ingest: visit.finished', () => {
   });
 
   it.each([
-    ['no finishedAt', {}, '/data/finishedAt', 'REQUIRED'],
+    ['no finishedAt', { finishedAt: undefined }, '/data/finishedAt', 'REQUIRED'],
     ['a finishedAt without an offset', { finishedAt: '2026-03-02T09:00:00' }, '/data/finishedAt', 'TIME_OFFSET_MISSING'],
     ['a finishedAt before the date floor in UTC', { finishedAt: '2014-06-03T05:00:00+07:00' }, '/data/finishedAt', 'DATE_BEFORE_FLOOR'],
     ['a finishedAt that is not a time', { finishedAt: 'tomorrow' }, '/data/finishedAt', 'INVALID_FORMAT'],
+    ['no diagnosis', { diagnosis: undefined }, '/data/diagnosis', 'REQUIRED'],
+    ['a diagnosis without a code', { diagnosis: { display: 'Common cold' } }, '/data/diagnosis/code', 'REQUIRED'],
+    ['a diagnosis code that is not ICD-10', { diagnosis: { code: '82272006', display: 'Common cold' } }, '/data/diagnosis/code', 'INVALID_FORMAT'],
+    ['a lower-case ICD-10 code', { diagnosis: { code: 'j00', display: 'Common cold' } }, '/data/diagnosis/code', 'INVALID_FORMAT'],
+    ['a diagnosis without a display', { diagnosis: { code: 'J00' } }, '/data/diagnosis/display', 'REQUIRED'],
   ])('rejects %s as VALIDATION_FAILED', async (_, data, path, code) => {
     const event = visitFinished();
-    const res = await postEvent(hub.baseUrl, { body: { ...event, data } });
+    const res = await postEvent(hub.baseUrl, { body: { ...event, data: { ...event.data, ...data } } });
 
     expect(res.status).toBe(422);
     expect(await problemOf(res)).toMatchObject({ code: 'VALIDATION_FAILED', errors: [{ path, code }] });
@@ -76,7 +81,10 @@ describe('ingest: visit.finished', () => {
       errors: [{ path: '/data/finishedAt', code: 'FINISHED_BEFORE_STARTED' }],
     });
     const view = await caseOf(started);
-    expect(view.steps[3]).toMatchObject({ step: 'update_visit', state: 'awaiting_event' });
+    expect(view.steps.slice(3)).toMatchObject([
+      { step: 'record_diagnosis', state: 'awaiting_event' },
+      { step: 'update_visit', state: 'awaiting_event' },
+    ]);
     expect(view.rejections).toEqual([expect.objectContaining({ code: 'FINISHED_BEFORE_STARTED', eventType: 'visit.finished' })]);
     // With a later finishedAt, the event is then accepted.
     expect((await postEvent(hub.baseUrl, { body: visitFinished({ visitId }) })).status).toBe(202);

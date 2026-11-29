@@ -80,13 +80,14 @@ describe('a simulated batch flows through the hub to the mock SATUSEHAT (#44)', 
     }
   });
 
-  it('lands the four effects of every visit at the mock once each, in order, with nothing duplicated or overlapping', async () => {
+  it('lands the five effects of every visit at the mock once each, in order, with nothing duplicated or overlapping', async () => {
     for (const { visitId } of plan.visits) {
       const effects = (await mock.client.log({ visitKey: visitId })).filter((e) => e.effect === 'created' || e.effect === 'updated');
       expect(effects.map((e) => `${e.resourceType} ${e.effect}`)).toEqual([
         'Encounter created',
         'MedicationRequest created',
         'MedicationDispense created',
+        'Condition created',
         'Encounter updated',
       ]);
     }

@@ -44,7 +44,7 @@ describe('ingest: prescription.written', () => {
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ visitId, type: 'prescription.written', caseStatus: 'active' });
     const view = await caseOf(res);
-    expect(view.steps.map((s) => s.state)).toEqual(['ready', 'blocked', 'awaiting_event', 'awaiting_event']);
+    expect(view.steps.map((s) => s.state)).toEqual(['ready', 'blocked', 'awaiting_event', 'awaiting_event', 'awaiting_event']);
   });
 
   it('stores a prescription that arrives before its visit with its step blocked, waiting for visit.started', async () => {
@@ -53,7 +53,7 @@ describe('ingest: prescription.written', () => {
     expect(res.status).toBe(202);
     const view = await caseOf(res);
     expect(view).toMatchObject({ status: 'waiting', waitingFor: 'visit.started', rejections: [] });
-    expect(view.steps.map((s) => s.state)).toEqual(['awaiting_event', 'blocked', 'awaiting_event', 'awaiting_event']);
+    expect(view.steps.map((s) => s.state)).toEqual(['awaiting_event', 'blocked', 'awaiting_event', 'awaiting_event', 'awaiting_event']);
     expectAtMostOneStepInMotion(view);
   });
 

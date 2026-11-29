@@ -162,7 +162,7 @@ describe('submit prescription: a prescription.written becomes a MedicationReques
     const view = await settled(await send(worldPrescriptionWritten(visit.visitId, { item: { drugCode } })));
 
     expect(view.status).toBe('dead_lettered');
-    expect(view.steps.map((s) => s.state)).toEqual(['completed', 'dead_lettered', 'awaiting_event', 'awaiting_event']);
+    expect(view.steps.map((s) => s.state)).toEqual(['completed', 'dead_lettered', 'awaiting_event', 'awaiting_event', 'awaiting_event']);
     expect(view.steps[1]).toMatchObject({ deadLetterReason: reason, pins: null, remote: null });
     const [attempt] = view.steps[1]?.attemptLog ?? [];
     expect(attempt).toMatchObject({ outcome: 'dead_lettered', errorCode: reason, valuesUsed });
@@ -211,11 +211,11 @@ describe('submit prescription: a prescription.written becomes a MedicationReques
     const early = await send(worldPrescriptionWritten(visit.visitId));
     const blocked = await waitForCase(hub.baseUrl, early.headers.get('location'), () => true, { apiKey: WORLD_SOURCE_API_KEY });
     expect(blocked).toMatchObject({ status: 'waiting', waitingFor: 'visit.started' });
-    expect(blocked.steps.map((s) => s.state)).toEqual(['awaiting_event', 'blocked', 'awaiting_event', 'awaiting_event']);
+    expect(blocked.steps.map((s) => s.state)).toEqual(['awaiting_event', 'blocked', 'awaiting_event', 'awaiting_event', 'awaiting_event']);
     await send(visit);
     const view = await settled(early);
 
-    expect(view.steps.map((s) => s.state)).toEqual(['completed', 'completed', 'awaiting_event', 'awaiting_event']);
+    expect(view.steps.map((s) => s.state)).toEqual(['completed', 'completed', 'awaiting_event', 'awaiting_event', 'awaiting_event']);
     const effects = (await mock.client.log({ visitKey: visit.visitId })).filter((e) => e.effect !== 'none');
     expect(effects.map((e) => `${e.resourceType} ${e.effect}`)).toEqual(['Encounter created', 'MedicationRequest created']);
   });

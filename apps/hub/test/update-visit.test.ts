@@ -7,6 +7,7 @@ import { expectAtMostOneStepInMotion } from './support/invariants.js';
 import {
   type BootedMock,
   bootMock,
+  createConditionAtMock,
   ENCOUNTER_SYSTEM,
   updateEncounterAtMock,
   world,
@@ -43,7 +44,7 @@ describe('update visit: a visit.finished closes the case’s Encounter, and the 
   const send = (body: unknown) => postEvent(hub.baseUrl, { apiKey: WORLD_SOURCE_API_KEY, body });
 
 
-  it('delivers four events as Encounter created → MedicationRequest created → MedicationDispense created → Encounter updated, each once', async () => {
+  it('delivers four events as Encounter created → MedicationRequest created → MedicationDispense created → Condition created → Encounter updated, each once', async () => {
     const { visit, events } = worldVisitEvents();
     let location: string | null = null;
     for (const event of events) location = (await send(event)).headers.get('location');
@@ -55,21 +56,23 @@ describe('update visit: a visit.finished closes the case’s Encounter, and the 
       'Encounter created',
       'MedicationRequest created',
       'MedicationDispense created',
+      'Condition created',
       'Encounter updated',
     ]);
     expect(await mock.client.report()).toEqual({ faultSeed: null, duplicates: [], outOfOrder: [], overlap: [] });
     expect(view).toMatchObject({ status: 'completed', waitingFor: null, waitingSince: null });
-    expect(view.steps.map((s) => s.state)).toEqual(['completed', 'completed', 'completed', 'completed']);
+    expect(view.steps.map((s) => s.state)).toEqual(['completed', 'completed', 'completed', 'completed', 'completed']);
     expectAtMostOneStepInMotion(view);
   });
 
-  it('PUTs the same Encounter, finished, from the values create visit pinned, without a diagnosis, and stores its new version', async () => {
+  it('PUTs the same Encounter, finished, from the values create visit pinned, with record diagnosis’s Condition as its diagnosis, and stores its new version', async () => {
     const { visit, events } = worldVisitEvents();
     let location: string | null = null;
     for (const event of events) location = (await send(event)).headers.get('location');
     const view = await waitForCase(hub.baseUrl, location, settled, { apiKey: WORLD_SOURCE_API_KEY });
 
     const encounterId = view.steps[0]?.remote?.id;
+    const conditionId = view.steps[3]?.remote?.id;
     const puts = (await mock.client.log({ visitKey: visit.visitId, resourceType: 'Encounter' })).filter((e) => e.method === 'PUT');
     expect(puts).toHaveLength(1);
     expect(puts[0]?.path).toBe(`/fhir-r4/v1/Encounter/${encounterId}`);
@@ -95,10 +98,17 @@ describe('update visit: a visit.finished closes the case’s Encounter, and the 
         { status: 'finished', period: { start: '2026-03-02T02:00:00+00:00', end: '2026-03-02T02:00:00+00:00' } },
       ],
       serviceProvider: { reference: `Organization/${world.organization.id}` },
+      diagnosis: [
+        {
+          condition: { reference: `Condition/${conditionId}`, display: 'Acute nasopharyngitis [common cold]' },
+          use: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/diagnosis-role', code: 'DD', display: 'Discharge diagnosis' }] },
+          rank: 1,
+        },
+      ],
     });
     const pins = view.steps[0]?.pins;
-    expect(view.steps[3]).toMatchObject({ step: 'update_visit', state: 'completed', remote: { type: 'Encounter', id: encounterId, version: '2' }, pins });
-    expect(view.steps[3]?.attemptLog).toEqual([
+    expect(view.steps[4]).toMatchObject({ step: 'update_visit', state: 'completed', remote: { type: 'Encounter', id: encounterId, version: '2' }, pins });
+    expect(view.steps[4]?.attemptLog).toEqual([
       expect.objectContaining({ outcome: 'completed', httpStatus: 200, valuesUsed: pins, lookupMethods: {}, violations: [] }),
     ]);
   });
@@ -110,21 +120,23 @@ describe('update visit: a visit.finished closes the case’s Encounter, and the 
     const view = await waitForCase(hub.baseUrl, location, settled, { apiKey: WORLD_SOURCE_API_KEY });
 
     const writes = (await mock.client.log({ visitKey: visit.visitId })).filter((e) => e.effect !== 'none');
-    const [encounterCreated, requestCreated, dispenseCreated, encounterUpdated] = writes;
+    const [encounterCreated, requestCreated, dispenseCreated, conditionCreated, encounterUpdated] = writes;
     const idOf = (body: unknown) => (typeof body === 'object' && body !== null && 'id' in body ? body.id : undefined);
     const encounterId = idOf(encounterCreated?.response.body);
     const requestId = idOf(requestCreated?.response.body);
-    expect([encounterId, requestId, idOf(dispenseCreated?.response.body)]).toEqual(view.steps.slice(0, 3).map((s) => s.remote?.id));
+    const conditionId = idOf(conditionCreated?.response.body);
+    expect([encounterId, requestId, idOf(dispenseCreated?.response.body), conditionId]).toEqual(view.steps.slice(0, 4).map((s) => s.remote?.id));
     expect(requestCreated?.request.body).toMatchObject({ encounter: { reference: `Encounter/${encounterId}` } });
     expect(dispenseCreated?.request.body).toMatchObject({
       context: { reference: `Encounter/${encounterId}` },
       authorizingPrescription: [{ reference: `MedicationRequest/${requestId}` }],
     });
     expect(encounterUpdated?.path).toBe(`/fhir-r4/v1/Encounter/${encounterId}`);
-    expect(encounterUpdated?.request.body).toMatchObject({ id: encounterId });
+    expect(conditionCreated?.request.body).toMatchObject({ encounter: { reference: `Encounter/${encounterId}` } });
+    expect(encounterUpdated?.request.body).toMatchObject({ id: encounterId, diagnosis: [{ condition: { reference: `Condition/${conditionId}` } }] });
   });
 
-  it('holds a visit.finished that arrives first, then completes the case after the other three steps', async () => {
+  it('holds a visit.finished that arrives first, then completes the case after the other three events’ steps', async () => {
     const { visit, events } = worldVisitEvents();
     const finished = events.at(-1);
     const first = await send(finished);
@@ -138,6 +150,7 @@ describe('update visit: a visit.finished closes the case’s Encounter, and the 
       'Encounter created',
       'MedicationRequest created',
       'MedicationDispense created',
+      'Condition created',
       'Encounter updated',
     ]);
   });
@@ -150,15 +163,22 @@ describe('update visit: a visit.finished closes the case’s Encounter, and the 
     const dispensed = await waitForCase(hub.baseUrl, location, (v) => v.steps[2]?.state === 'completed', { apiKey: WORLD_SOURCE_API_KEY });
     const [created] = (await mock.client.log({ visitKey: visit.visitId, resourceType: 'Encounter' })).filter((e) => e.effect === 'created');
     const end = '2026-03-02T02:00:00+00:00';
-    const body = { ...Object(created?.response.body), status: 'finished', period: { start: '2026-03-02T01:00:00+00:00', end } };
+    // An earlier attempt's Condition and PUT landed: record diagnosis adopts the one, update visit the other.
+    const conditionId = await createConditionAtMock(mock.baseUrl, dispensed.steps[0]?.remote?.id ?? '', visit.visitId);
+    const body = {
+      ...Object(created?.response.body),
+      status: 'finished',
+      period: { start: '2026-03-02T01:00:00+00:00', end },
+      diagnosis: [{ condition: { reference: `Condition/${conditionId}` }, rank: 1 }],
+    };
     const version = await updateEncounterAtMock(mock.baseUrl, { ...body, id: dispensed.steps[0]?.remote?.id ?? '' });
 
     await send(finished);
     const view = await waitForCase(hub.baseUrl, location, settled, { apiKey: WORLD_SOURCE_API_KEY });
 
     expect(view.status).toBe('completed');
-    expect(view.steps[3]).toMatchObject({ state: 'completed', remote: { type: 'Encounter', id: dispensed.steps[0]?.remote?.id, version } });
-    expect(view.steps[3]?.attemptLog).toEqual([expect.objectContaining({ outcome: 'completed', httpStatus: 200 })]);
+    expect(view.steps[4]).toMatchObject({ state: 'completed', remote: { type: 'Encounter', id: dispensed.steps[0]?.remote?.id, version } });
+    expect(view.steps[4]?.attemptLog).toEqual([expect.objectContaining({ outcome: 'completed', httpStatus: 200 })]);
     const puts = (await mock.client.log({ visitKey: visit.visitId, resourceType: 'Encounter' })).filter((e) => e.method === 'PUT');
     expect(puts).toHaveLength(1);
   });

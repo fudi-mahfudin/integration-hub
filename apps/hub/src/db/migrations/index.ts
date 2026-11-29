@@ -12,6 +12,7 @@ import { reconciliationMigration } from './0010_reconciliation.js';
 import { traceparentMigration } from './0011_traceparent.js';
 import { gracefulShutdownMigration } from './0012_graceful_shutdown.js';
 import { lookupSourcesMigration } from './0013_lookup_sources.js';
+import { recordDiagnosisMigration } from './0014_record_diagnosis.js';
 
 /**
  * Every migration, in order. Keys are `NNNN_snake_case_name` and sort
@@ -32,4 +33,5 @@ export const migrations: Record<string, Migration> = {
   '0011_traceparent': traceparentMigration,
   '0012_graceful_shutdown': gracefulShutdownMigration,
   '0013_lookup_sources': lookupSourcesMigration,
+  '0014_record_diagnosis': recordDiagnosisMigration,
 };

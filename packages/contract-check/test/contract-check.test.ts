@@ -34,6 +34,8 @@ describe('a contract check', () => {
       ['location-search', 'pass'],
       ['encounter-create', 'pass'],
       ['encounter-search', 'pass'],
+      ['condition-create', 'pass'],
+      ['condition-search', 'pass'],
       ['encounter-update', 'pass'],
       ['medication-request-create', 'pass'],
       ['medication-request-search', 'pass'],
@@ -50,6 +52,7 @@ describe('a contract check', () => {
       'payloadRejected',
       'practitionerResource',
       'searchBundle',
+      'storedCondition',
       'storedEncounter',
       'storedMedicationDispense',
       'storedMedicationRequest',
@@ -93,7 +96,14 @@ describe('a contract check', () => {
     const result = await runContractCheck({ sandbox: sandbox.target, mock: mock.target, clock: () => checkedAt, ...files });
 
     const outcomes = Object.fromEntries(result.probes.map((p) => [p.name, p.outcome]));
-    expect(outcomes).toMatchObject({ 'encounter-create': 'fail', 'encounter-search': 'skipped', 'medication-dispense-create': 'skipped', 'unknown-id': 'pass' });
+    expect(outcomes).toMatchObject({
+      'encounter-create': 'fail',
+      'encounter-search': 'skipped',
+      'condition-create': 'skipped',
+      'encounter-update': 'skipped',
+      'medication-dispense-create': 'skipped',
+      'unknown-id': 'pass',
+    });
     expect(await files.ledger()).not.toContain('storedMedicationDispense');
   });
 
@@ -104,7 +114,7 @@ describe('a contract check', () => {
     const runDir = join(files.recordingsDir, '20261128030405');
     const names = await readdir(runDir);
     expect(names).toContain('01-token.sandbox.json');
-    expect(names).toContain('15-unknown-id.mock.json');
+    expect(names).toContain('17-unknown-id.mock.json');
     expect(names).toContain('report.md');
     const token = JSON.parse(await readFile(join(runDir, '01-token.sandbox.json'), 'utf8'));
     expect(token.response).toMatchObject({ status: 200, body: { access_token: '(redacted)', expires_in: '3599' } });

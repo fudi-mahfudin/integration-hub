@@ -164,7 +164,7 @@ describe('reconciliation: compares cases at rest with their records at SATUSEHAT
 
     expect(run.findings.map((f) => [f.class, f.step, f.resourceType, f.field, f.snapshot])).toEqual([
       ['FIELD_MISMATCH', 'update_visit', 'Encounter', 'status', { expected: 'finished', actual: 'cancelled' }],
-      ['FIELD_MISMATCH', 'update_visit', 'Encounter', 'meta.versionId', { expected: kase.steps[3]?.remote?.version, actual: '3' }],
+      ['FIELD_MISMATCH', 'update_visit', 'Encounter', 'meta.versionId', { expected: kase.steps[4]?.remote?.version, actual: '3' }],
       ['FIELD_MISMATCH', 'submit_prescription', 'MedicationRequest', 'subject', { differs: true }],
     ]);
     const body = JSON.stringify(run);

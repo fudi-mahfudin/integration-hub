@@ -70,6 +70,7 @@ describe('lease recovery: a crashed worker’s step is taken over and causes one
       'Encounter created',
       'MedicationRequest created',
       'MedicationDispense created',
+      'Condition created',
       'Encounter updated',
     ]);
     expect(await mock.client.report()).toEqual({ faultSeed: 34, duplicates: [], outOfOrder: [], overlap: [] });
