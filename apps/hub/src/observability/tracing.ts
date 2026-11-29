@@ -123,6 +123,13 @@ export function nameServerSpan(method: string, route: string): void {
   span?.setAttribute('http.route', route);
 }
 
+/** The trace id a stored `traceparent` names: its second field, 32 hex digits (W3C Trace Context). */
+export function traceIdOf(traceparent: Traceparent): string {
+  const traceId = traceparent.split('-')[1];
+  if (traceId === undefined || !/^[0-9a-f]{32}$/.test(traceId)) throw new Error(`a stored traceparent must name a 32-hex-digit trace id, got "${traceparent}"`);
+  return traceId;
+}
+
 /** The `traceparent` of the active span, to store; null when nothing is traced. */
 export function activeTraceparent(): Traceparent | null {
   const carrier: Record<string, string> = {};

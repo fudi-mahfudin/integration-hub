@@ -5,7 +5,7 @@ import { bootHub, type BootedHub } from './support/boot-hub.js';
 import { awaitRun, requestRun } from './support/reconciliation.js';
 import { collectingExporter } from './support/traces.js';
 import { bootWorker, type BootedWorker } from './support/boot-worker.js';
-import { postEvent, waitForCase } from './support/events.js';
+import { postEvent, waitForCase, type CaseView } from './support/events.js';
 import { createFreshDatabase, type FreshDatabase } from './support/fresh-database.js';
 import {
   bootMock,
@@ -36,6 +36,7 @@ describe('traces: one visit followed from event arrival to each SATUSEHAT call (
   let hub: BootedHub;
   let worker: BootedWorker;
   let caseId = '';
+  let view: CaseView | undefined;
   let spans: ReadableSpan[] = [];
   let closed = false;
 
@@ -67,7 +68,7 @@ describe('traces: one visit followed from event arrival to each SATUSEHAT call (
     for (const event of [prescription, worldDrugDispensed(prescription), worldVisitFinished(started)]) {
       expect((await postEvent(hub.baseUrl, { apiKey: WORLD_SOURCE_API_KEY, body: event })).status).toBe(202);
     }
-    await waitForCase(hub.baseUrl, accepted.headers.get('location'), (v) => v.status === 'completed', { apiKey: WORLD_SOURCE_API_KEY, timeoutMs: 10_000 });
+    view = await waitForCase(hub.baseUrl, accepted.headers.get('location'), (v) => v.status === 'completed', { apiKey: WORLD_SOURCE_API_KEY, timeoutMs: 10_000 });
     // Reconciliation checks the case outside any attempt.
     expect((await awaitRun(hub.baseUrl, await requestRun(hub.baseUrl, { caseIds: [caseId] }))).status).toBe('completed');
 
@@ -111,6 +112,16 @@ describe('traces: one visit followed from event arrival to each SATUSEHAT call (
       expect(attempt.spanContext().traceId).toBe(accept?.spanContext().traceId);
       expect(parentOf(attempt)).toBe(accept?.spanContext().spanId);
     }
+  });
+
+  it("the case view gives each event the trace id of the ingest that accepted it, for a Jaeger search (#50)", () => {
+    const accepts = named('ingest.accept');
+    expect(view?.events.map((e) => [e.type, e.traceId])).toEqual(
+      ['visit.started', 'prescription.written', 'drug.dispensed', 'visit.finished'].map((type) => [
+        type,
+        accepts.find((s) => s.attributes['event.type'] === type)?.spanContext().traceId,
+      ]),
+    );
   });
 
   it('under its attempt: the SATUSEHAT and KFA calls, IHS-number lookups and the token fetch', () => {

@@ -139,6 +139,7 @@ export const caseViewSchema = z.object({
   deadLetterReason: z.string().nullable(),
   reasonClass: z.enum(['replayable', 'source_data']).nullable(),
   deadLetteredSince: z.string().nullable(),
+  missingMapping: z.object({ kind: z.enum(['drugs', 'locations']), localCode: z.string() }).nullable(),
   replayCount: z.number().int(),
   replays: z.array(z.object({ step: z.string(), reason: z.string(), note: z.string().nullable(), replayedAt: z.string() })),
   abandonment: z

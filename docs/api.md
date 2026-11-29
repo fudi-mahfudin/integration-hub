@@ -164,7 +164,8 @@ A case must match every parameter given. A bad value is [`422 VALIDATION_FAILED`
       "reasonClass": "replayable",
       "deadLetteredSince": "2026-03-02T01:10:04.551Z",
       "attempts": 2,
-      "updatedAt": "2026-03-02T01:10:04.551Z"
+      "updatedAt": "2026-03-02T01:10:04.551Z",
+      "missingMapping": { "kind": "drugs", "localCode": "PCT500" }
     }
   ],
   "nextCursor": "YzE6MTI"
@@ -194,6 +195,7 @@ A case's [summary row](#get-v1cases), what an operator did to it, its source eve
   "deadLetteredSince": null,
   "attempts": 1,
   "updatedAt": "2026-03-02T01:00:03.410Z",
+  "missingMapping": null,
   "replayCount": 0,
   "replays": [],
   "abandonment": null,
@@ -239,11 +241,12 @@ Case status: `waiting`, `active`, `dead_lettered`, `completed`, `abandoned`. Ste
 | `deadLetterReason` | For a `dead_lettered` case, the reason its failed step was dead-lettered; otherwise `null`. |
 | `reasonClass` | For a `dead_lettered` case, what an operator can do about the reason: `replayable` (fix the cause outside the case, then [replay](#post-v1casesidreplay)) or `source_data` (the source events themselves are wrong, so [abandoning](#post-v1casesidabandon) is suggested); otherwise `null`. See [Dead-letter reasons](#dead-letter-reasons). Replay is never refused because of it. |
 | `deadLetteredSince` | Since when a `dead_lettered` case has been dead-lettered (UTC); otherwise `null`. |
+| `missingMapping` | For a case dead-lettered `MAPPING_MISSING`, the mapping that would fix it: `{ kind, localCode }`, where `kind` is `locations` (create visit: the visit's `locationCode`) or `drugs` (submit prescription or submit dispense: the item's or the dispense's `drugCode`), for the case's `source`. [`PUT /v1/admin/mappings/{kind}/{localCode}`](#put-v1adminmappingsdrugslocationslocalcode) sets it; then [replay](#post-v1casesidreplay) the case. A drug code that maps to a KFA code KFA does not know shows as `drugs` too. Otherwise `null`. |
 | `replayCount` | How many times an operator has replayed the case. |
 | `replays` | Every operator replay of the case, oldest first: the `step` replayed, the dead-letter `reason` it cleared, the operator's `note` (or `null`) and `replayedAt`. |
 | `abandonment` | For an `abandoned` case: the operator's `note`, `abandonedAt`, the `previousStatus` (`waiting` or `dead_lettered`), the `waitingFor` or `deadLetterReason` it had then (the other is `null`), and `remoteRecordsLeft`, the records its completed steps left at SATUSEHAT (`[{ step, type, id, version }]`). Otherwise `null`. |
 | `rejections` | The rejection log of the visit: every `VALIDATION_FAILED`, `UNSUPPORTED_MULTI_ITEM`, `PRESCRIPTION_MISMATCH`, `FINISHED_BEFORE_STARTED`, `EVENT_ALREADY_RECORDED` and `CASE_ABANDONED` answer to an event naming this `visitId` and an event type, oldest first, including those sent before the case opened. Only the code, the event type and the time are kept, never the body. It explains a waiting case and never changes it. |
-| `events` | The case's accepted source events, in the order the hub accepted them: the event `type`, when it was accepted (`receivedAt`, UTC), its `traceId` (always `null`: the hub records no traces yet), and how many [duplicate ingests](#idempotency) were answered with its original `202` (`duplicates`). A request with the same key and another body, or a resend after its key was purged (`409 EVENT_ALREADY_RECORDED`), is not a duplicate here. |
+| `events` | The case's accepted source events, in the order the hub accepted them: the event `type`, when it was accepted (`receivedAt`, UTC), its `traceId` (the trace of the ingest that accepted it, which its step's attempts join: search Jaeger by it, or by the tag `case.id`; `null` when that ingest was not traced), and how many [duplicate ingests](#idempotency) were answered with its original `202` (`duplicates`). A request with the same key and another body, or a resend after its key was purged (`409 EVENT_ALREADY_RECORDED`), is not a duplicate here. |
 | `divergences` | What the latest completed [reconciliation run](#post-v1adminreconciliationruns) that covered the case found different at SATUSEHAT: each `{ runId, checkedAt, class, step, resourceType, field, snapshot }`, as in the run's findings. A run covers a case when it checked it to the end, so a `skipped` or `unchecked` check doesn't count. Empty when nothing differed, or no run has covered the case. |
 | `steps[].attempts` | How many times a worker has claimed the step. A replay doesn't reset it: attempt numbers go on from it. |
 | `steps[].remote` | The record the step stored at SATUSEHAT, by its remote identifier and `meta.versionId`; `null` until the step completes. |
