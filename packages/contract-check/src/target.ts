@@ -12,8 +12,12 @@ export interface Subjects {
   patientNik: string;
   /** NIK of the prescriber: a practitioner who is not a pharmacist. */
   practitionerNik: string;
-  /** NIK of the dispensing pharmacist. */
-  pharmacistNik: string;
+  /**
+   * IHS number of the dispensing pharmacist. Not a NIK: on the sandbox the
+   * published dummy pharmacist's record has a different NIK and name now,
+   * and is found only by its IHS number (#86).
+   */
+  pharmacistIhsNumber: string;
   /** A KFA 93 (actual product) code with a dose form, prescribed and dispensed. */
   kfaProductCode: string;
 }
@@ -50,7 +54,7 @@ export function mockTarget(baseUrl: URL, world: World): Target {
       locationId: pick('a location', world.locations[0]).id,
       patientNik: pick('a patient', world.patients[0]).nik,
       practitionerNik: pick('a physician', world.practitioners.find((p) => p.role === 'physician')).nik,
-      pharmacistNik: pick('a pharmacist', world.practitioners.find((p) => p.role === 'pharmacist')).nik,
+      pharmacistIhsNumber: pick('a pharmacist', world.practitioners.find((p) => p.role === 'pharmacist')).ihsNumber,
       kfaProductCode: pick('a KFA 93 product', world.kfaProducts.find((p) => p.level === 93)).code,
     },
   };

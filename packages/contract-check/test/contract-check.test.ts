@@ -30,7 +30,7 @@ describe('a contract check', () => {
       ['kfa-product', 'pass'],
       ['patient-by-nik', 'pass'],
       ['practitioner-by-nik', 'pass'],
-      ['pharmacist-by-nik', 'pass'],
+      ['pharmacist-by-ihs-number', 'pass'],
       ['location-search', 'pass'],
       ['encounter-create', 'pass'],
       ['encounter-search', 'pass'],

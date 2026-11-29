@@ -2,6 +2,6 @@
   "locationId": "<id of our Location, created by the wizard>",
   "patientNik": "<NIK of an official dummy patient>",
   "practitionerNik": "<NIK of an official dummy practitioner who is not a pharmacist>",
-  "pharmacistNik": "<NIK of the official dummy pharmacist>",
+  "pharmacistIhsNumber": "<IHS number of the official dummy pharmacist, 10001915884: on the sandbox it no longer resolves by NIK (docs/research/sandbox-dummy-pharmacist.md)>",
   "kfaProductCode": "<a KFA 93 product code with a dose form>"
 }

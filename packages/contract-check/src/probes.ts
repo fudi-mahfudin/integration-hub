@@ -56,6 +56,8 @@ export interface Probe {
 }
 
 const NIK_SYSTEM = 'https://fhir.kemkes.go.id/id/nik';
+/** Where the platform's own Practitioner records carry their IHS number; undocumented, but the sandbox searches it (#86). */
+const PRACTITIONER_IHS_SYSTEM = 'https://fhir.kemkes.go.id/id/nakes-his-number';
 const KFA_SYSTEM = 'http://sys-ids.kemkes.go.id/kfa';
 const MEDICATION_FORM_SYSTEM = 'http://terminology.kemkes.go.id/CodeSystem/medication-form';
 /** The coding system SATUSEHAT counts drug quantities in (rules 10348, 10349, 10050; #84). */
@@ -105,13 +107,19 @@ const SEARCH_READS = ['resourceType', 'entry[].resource.id'];
 /** The fields of a stored record the hub reads from a create or update. */
 const STORED_READS = ['id', 'meta.versionId'];
 
-function personByNik(name: string, resourceType: 'Patient' | 'Practitioner', nik: (t: Target) => string, key: 'patient' | 'practitioner' | 'pharmacist'): Probe {
+function personByIdentifier(
+  name: string,
+  resourceType: 'Patient' | 'Practitioner',
+  system: string,
+  value: (t: Target) => string,
+  key: 'patient' | 'practitioner' | 'pharmacist',
+): Probe {
   return {
     name,
     templates: ['searchBundle', resourceType === 'Patient' ? 'patientResource' : 'practitionerResource'],
     hubReads: SEARCH_READS,
     expectedStatus: 200,
-    request: (ctx) => fhirGet(ctx, resourceType, { identifier: `${NIK_SYSTEM}|${nik(ctx.target)}` }),
+    request: (ctx) => fhirGet(ctx, resourceType, { identifier: `${system}|${value(ctx.target)}` }),
     learn: (ctx, answer) => {
       ctx.learned[key] = firstHitId.parse(answer.body).entry[0]?.resource.id;
     },
@@ -222,9 +230,10 @@ export const PROBES: readonly Probe[] = [
       ctx.learned.kfa = { code: result.kfa_code, display: result.name, doseForm, drugForm };
     },
   },
-  personByNik('patient-by-nik', 'Patient', (t) => t.subjects.patientNik, 'patient'),
-  personByNik('practitioner-by-nik', 'Practitioner', (t) => t.subjects.practitionerNik, 'practitioner'),
-  personByNik('pharmacist-by-nik', 'Practitioner', (t) => t.subjects.pharmacistNik, 'pharmacist'),
+  personByIdentifier('patient-by-nik', 'Patient', NIK_SYSTEM, (t) => t.subjects.patientNik, 'patient'),
+  personByIdentifier('practitioner-by-nik', 'Practitioner', NIK_SYSTEM, (t) => t.subjects.practitionerNik, 'practitioner'),
+  // The published dummy pharmacist no longer resolves by NIK or by name on the sandbox, only by its IHS number (#86).
+  personByIdentifier('pharmacist-by-ihs-number', 'Practitioner', PRACTITIONER_IHS_SYSTEM, (t) => t.subjects.pharmacistIhsNumber, 'pharmacist'),
   {
     name: 'location-search',
     templates: ['searchBundle', 'locationResource'],
