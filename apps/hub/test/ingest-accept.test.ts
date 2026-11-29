@@ -23,7 +23,7 @@ describe('ingest: accepting visit.started', () => {
     expect(await res.json()).toEqual({ visitId: event.visitId, type: 'visit.started', caseStatus: 'active' });
   });
 
-  it('GET /v1/cases/{id} shows the case status and all four step states', async () => {
+  it('GET /v1/cases/{id} shows the case status and all five step states', async () => {
     const event = visitStarted();
     const accepted = await postEvent(hub.baseUrl, { body: event });
     const location = accepted.headers.get('location');
@@ -59,6 +59,7 @@ describe('ingest: accepting visit.started', () => {
         { step: 'create_visit', eventType: 'visit.started', state: 'ready', ...unworked },
         { step: 'submit_prescription', eventType: 'prescription.written', state: 'awaiting_event', ...unworked },
         { step: 'submit_dispense', eventType: 'drug.dispensed', state: 'awaiting_event', ...unworked },
+        { step: 'record_diagnosis', eventType: 'visit.finished', state: 'awaiting_event', ...unworked },
         { step: 'update_visit', eventType: 'visit.finished', state: 'awaiting_event', ...unworked },
       ],
     });

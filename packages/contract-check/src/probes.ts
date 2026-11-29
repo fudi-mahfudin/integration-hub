@@ -17,6 +17,7 @@ export interface Learned {
   practitioner: string;
   pharmacist: string;
   encounterId: string;
+  conditionId: string;
   medicationRequestId: string;
 }
 
@@ -57,10 +58,13 @@ const NIK_SYSTEM = 'https://fhir.kemkes.go.id/id/nik';
 const KFA_SYSTEM = 'http://sys-ids.kemkes.go.id/kfa';
 const MEDICATION_FORM_SYSTEM = 'http://terminology.kemkes.go.id/CodeSystem/medication-form';
 const FHIR_JSON = 'application/fhir+json';
+/** The fictional visit's diagnosis: J00, an ICD-10 code SATUSEHAT's terminology holds. */
+const DIAGNOSIS = { code: 'J00', display: 'Acute nasopharyngitis [common cold]' };
 
 const encounterSystem = (org: string) => `http://sys-ids.kemkes.go.id/encounter/${org}`;
 const prescriptionSystem = (org: string) => `http://sys-ids.kemkes.go.id/prescription/${org}`;
 const prescriptionItemSystem = (org: string) => `http://sys-ids.kemkes.go.id/prescription-item/${org}`;
+const conditionSystem = (org: string) => `http://sys-ids.kemkes.go.id/condition/${org}`;
 
 /** `YYYY-MM-DDThh:mm:ss+00:00`, `minutes` before `now`: the only time format SATUSEHAT takes. */
 const platformTime = (now: Date, minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString().replace(/\.\d{3}Z$/, '+00:00');
@@ -229,12 +233,43 @@ export const PROBES: readonly Probe[] = [
     request: (ctx) => (needs(ctx, 'encounterId') ? fhirGet(ctx, 'Encounter', { identifier: `${encounterSystem(ctx.target.organizationId)}|${ctx.run.visitId}` }) : undefined),
   },
   {
+    name: 'condition-create',
+    templates: ['storedCondition'],
+    hubReads: STORED_READS,
+    expectedStatus: 201,
+    // The visit's diagnosis, as record diagnosis sends it (#83): SATUSEHAT needs one to finish the Encounter (rule 10457).
+    request: (ctx) => {
+      const need = needs(ctx, 'patient', 'encounterId');
+      if (!need) return undefined;
+      return fhirSend(ctx, 'POST', 'Condition', {
+        resourceType: 'Condition',
+        identifier: [{ system: conditionSystem(ctx.target.organizationId), value: ctx.run.visitId }],
+        clinicalStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-clinical', code: 'active', display: 'Active' }] },
+        category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-category', code: 'encounter-diagnosis', display: 'Encounter Diagnosis' }] }],
+        code: { coding: [{ system: 'http://hl7.org/fhir/sid/icd-10', code: DIAGNOSIS.code, display: DIAGNOSIS.display }] },
+        subject: { reference: `Patient/${need.patient}` },
+        encounter: { reference: `Encounter/${need.encounterId}` },
+        recordedDate: platformTime(ctx.now, 1),
+      });
+    },
+    learn: (ctx, answer) => {
+      ctx.learned.conditionId = storedId.parse(answer.body).id;
+    },
+  },
+  {
+    name: 'condition-search',
+    templates: ['searchBundle', 'storedCondition'],
+    hubReads: SEARCH_READS,
+    expectedStatus: 200,
+    request: (ctx) => (needs(ctx, 'conditionId') ? fhirGet(ctx, 'Condition', { identifier: `${conditionSystem(ctx.target.organizationId)}|${ctx.run.visitId}` }) : undefined),
+  },
+  {
     name: 'encounter-update',
     templates: ['storedEncounter'],
     hubReads: STORED_READS,
     expectedStatus: 200,
     request: (ctx) => {
-      const need = needs(ctx, 'patient', 'practitioner', 'encounterId');
+      const need = needs(ctx, 'patient', 'practitioner', 'encounterId', 'conditionId');
       if (!need) return undefined;
       const start = platformTime(ctx.now, 30);
       const end = platformTime(ctx.now, 1);
@@ -249,6 +284,13 @@ export const PROBES: readonly Probe[] = [
         statusHistory: [
           { status: 'arrived', period: { start, end } },
           { status: 'finished', period: { start: end, end } },
+        ],
+        diagnosis: [
+          {
+            condition: { reference: `Condition/${need.conditionId}`, display: DIAGNOSIS.display },
+            use: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/diagnosis-role', code: 'DD', display: 'Discharge diagnosis' }] },
+            rank: 1,
+          },
         ],
       });
     },

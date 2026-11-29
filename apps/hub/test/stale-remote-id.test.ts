@@ -43,6 +43,26 @@ describe('update visit on a stale stored Encounter id: re-search by the visit id
     return { visit, location, finished: events.at(-1), storedId, createdBody: bodyOf(created) };
   }
 
+  /**
+   * Sends the visit's `visit.finished` and parks update visit's first request,
+   * its Encounter search, at the mock: record diagnosis has then completed
+   * (it searches no Encounter), so a test can change the visit's Encounters
+   * just before update visit looks. Resolves to the hold and the Condition
+   * record diagnosis stored.
+   */
+  async function finishUpToUpdateVisit(location: string | null, finished: unknown) {
+    await mock.client.setFaults({ seed: 35, rules: [{ id: 'park-search', match: { method: 'GET', resourceType: 'Encounter' }, firstN: 1, kind: 'hold' }] });
+    await send(finished);
+    const [hold] = await mock.client.holds(10_000);
+    const diagnosed = await waitForCase(hub.baseUrl, location, (v) => v.steps[3]?.state === 'completed', { apiKey: WORLD_SOURCE_API_KEY });
+    return { holdId: hold?.id ?? '', conditionId: diagnosed.steps[3]?.remote?.id ?? '' };
+  }
+
+  /** Re-points Condition `conditionId` at Encounter `encounterId`, as a platform-side migration that moved the visit's Encounter would. */
+  async function moveCondition(conditionId: string, encounterId: string): Promise<void> {
+    await mock.client.patchRecord('Condition', conditionId, { encounter: { reference: `Encounter/${encounterId}` } });
+  }
+
   /** Stores a copy of `body` at the mock under a new id, as another client of the platform might; resolves to that id. */
   async function copyAtMock(body: Record<string, unknown>): Promise<string> {
     const { id: _id, meta: _meta, ...rest } = body;
@@ -51,16 +71,19 @@ describe('update visit on a stale stored Encounter id: re-search by the visit id
 
   it('one other Encounter under the identifier: the stored id is refreshed, the old one logged, and the next attempt PUTs the one found', async () => {
     const { visit, location, finished, storedId, createdBody } = await dispensedVisit();
+    const { holdId, conditionId } = await finishUpToUpdateVisit(location, finished);
     await mock.client.deleteRecord('Encounter', storedId);
     const replacementId = await copyAtMock(createdBody);
+    await moveCondition(conditionId, replacementId);
+    await mock.client.releaseHold(holdId);
 
-    await send(finished);
     const view = await waitForCase(hub.baseUrl, location, settled, { apiKey: WORLD_SOURCE_API_KEY });
+    await mock.client.setFaults({ seed: 35, rules: [] });
 
     expect(view.status).toBe('completed');
     expect(view.steps[0]?.remote).toMatchObject({ type: 'Encounter', id: replacementId });
-    expect(view.steps[3]?.remote).toMatchObject({ type: 'Encounter', id: replacementId });
-    expect(view.steps[3]?.attemptLog.map((a) => [a.attempt, a.outcome, a.errorCode])).toEqual([
+    expect(view.steps[4]?.remote).toMatchObject({ type: 'Encounter', id: replacementId });
+    expect(view.steps[4]?.attemptLog.map((a) => [a.attempt, a.outcome, a.errorCode])).toEqual([
       [1, 'failed', null],
       [2, 'completed', null],
     ]);
@@ -83,14 +106,16 @@ describe('update visit on a stale stored Encounter id: re-search by the visit id
     // Between the search and the PUT, the stored Encounter is replaced.
     await mock.client.deleteRecord('Encounter', storedId);
     const replacementId = await copyAtMock(createdBody);
+    const diagnosed = await waitForCase(hub.baseUrl, location, (v) => v.steps[3]?.state === 'completed', { apiKey: WORLD_SOURCE_API_KEY });
+    await moveCondition(diagnosed.steps[3]?.remote?.id ?? '', replacementId);
     await mock.client.releaseHold(hold?.id ?? '');
 
     const view = await waitForCase(hub.baseUrl, location, settled, { apiKey: WORLD_SOURCE_API_KEY });
     await mock.client.setFaults({ seed: 35, rules: [] });
 
     expect(view.status).toBe('completed');
-    expect(view.steps[3]?.remote).toMatchObject({ id: replacementId });
-    expect(view.steps[3]?.attemptLog.map((a) => [a.attempt, a.outcome, a.httpStatus])).toEqual([
+    expect(view.steps[4]?.remote).toMatchObject({ id: replacementId });
+    expect(view.steps[4]?.attemptLog.map((a) => [a.attempt, a.outcome, a.httpStatus])).toEqual([
       // The failed attempt's last answer read was its re-search's.
       [1, 'failed', 200],
       [2, 'completed', 200],
@@ -105,13 +130,15 @@ describe('update visit on a stale stored Encounter id: re-search by the visit id
 
   it('no Encounter under the identifier: REMOTE_RECORD_MISSING, permanent, and no PUT', async () => {
     const { visit, location, finished, storedId } = await dispensedVisit();
+    const { holdId } = await finishUpToUpdateVisit(location, finished);
     await mock.client.deleteRecord('Encounter', storedId);
+    await mock.client.releaseHold(holdId);
 
-    await send(finished);
     const view = await waitForCase(hub.baseUrl, location, settled, { apiKey: WORLD_SOURCE_API_KEY });
+    await mock.client.setFaults({ seed: 35, rules: [] });
 
     expect(view.status).toBe('dead_lettered');
-    expect(view.steps[3]).toMatchObject({ state: 'dead_lettered', deadLetterReason: 'REMOTE_RECORD_MISSING', attempts: 1 });
+    expect(view.steps[4]).toMatchObject({ state: 'dead_lettered', deadLetterReason: 'REMOTE_RECORD_MISSING', attempts: 1 });
     expect(view.steps[0]?.remote?.id).toBe(storedId);
     const puts = (await mock.client.log({ visitKey: visit.visitId, resourceType: 'Encounter' })).filter((e) => e.method === 'PUT');
     expect(puts).toEqual([]);
@@ -124,7 +151,7 @@ describe('update visit on a stale stored Encounter id: re-search by the visit id
     await send(finished);
     const view = await waitForCase(hub.baseUrl, location, settled, { apiKey: WORLD_SOURCE_API_KEY });
 
-    expect(view.steps[3]).toMatchObject({ state: 'dead_lettered', deadLetterReason: 'REMOTE_RECORD_AMBIGUOUS' });
+    expect(view.steps[4]).toMatchObject({ state: 'dead_lettered', deadLetterReason: 'REMOTE_RECORD_AMBIGUOUS' });
     const puts = (await mock.client.log({ visitKey: visit.visitId, resourceType: 'Encounter' })).filter((e) => e.method === 'PUT');
     expect(puts).toEqual([]);
   });

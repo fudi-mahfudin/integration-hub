@@ -22,6 +22,21 @@ function validEncounter(): Record<string, unknown> {
   };
 }
 
+/** The same Encounter, finished at 02:00 UTC with one discharge diagnosis. */
+function finishedEncounter(): Draft {
+  return withChange((e) => {
+    e.status = 'finished';
+    e.period = { start: '2026-03-02T01:00:00+00:00', end: '2026-03-02T02:00:00+00:00' };
+    e.diagnosis = [
+      {
+        condition: { reference: 'Condition/c-1', display: 'Acute nasopharyngitis' },
+        use: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/diagnosis-role', code: 'DD', display: 'Discharge diagnosis' }] },
+        rank: 1,
+      },
+    ];
+  });
+}
+
 function withChange(change: (e: Draft) => void): Record<string, unknown> {
   const encounter = validEncounter();
   change(encounter);
@@ -33,12 +48,22 @@ describe('Encounter validator', () => {
     expect(validateEncounter(validEncounter(), ORG)).toEqual([]);
   });
 
-  it('accepts a finished Encounter whose period ends after it starts', () => {
-    const finished = withChange((e) => {
-      e.status = 'finished';
-      e.period = { start: '2026-03-02T01:00:00+00:00', end: '2026-03-02T02:00:00+00:00' };
-    });
-    expect(validateEncounter(finished, ORG)).toEqual([]);
+  it('accepts a finished Encounter whose period ends after it starts, with its diagnosis', () => {
+    expect(validateEncounter(finishedEncounter(), ORG)).toEqual([]);
+  });
+
+  it.each([
+    ['no diagnosis', (e: Draft) => delete e.diagnosis],
+    ['an empty diagnosis list', (e: Draft) => (e.diagnosis = [])],
+    ['a diagnosis that references no Condition', (e: Draft) => (e.diagnosis = [{ condition: { reference: 'Observation/1' }, rank: 1 }])],
+  ])('rejects a finished Encounter with %s (10457)', (_, change) => {
+    const finished = finishedEncounter();
+    change(finished);
+    expect(validateEncounter(finished, ORG)).toContainEqual({ code: 'PAYLOAD_INVALID', path: 'Encounter.diagnosis', message: expect.stringContaining('10457') });
+  });
+
+  it('does not ask an arrived Encounter for a diagnosis', () => {
+    expect(validateEncounter(validEncounter(), ORG)).toEqual([]);
   });
 
   it.each([

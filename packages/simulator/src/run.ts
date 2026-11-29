@@ -277,8 +277,8 @@ export async function runBatch(plan: Plan, hub: HubTarget, options: RunOptions):
   return { problems, cases, answers, ending, startedAt, sendsEndedAfterMs, endedAfterMs };
 }
 
-/** The four steps in order; a case's completed steps are those before its current step. */
-const STEPS = ['create_visit', 'submit_prescription', 'submit_dispense', 'update_visit'] as const;
+/** The five steps in order (ADR 0009); a case's completed steps are those before its current step. */
+const STEPS = ['create_visit', 'submit_prescription', 'submit_dispense', 'record_diagnosis', 'update_visit'] as const;
 
 /** How many of a case's steps have completed: steps complete in order, so all of those before its current step. */
 function completedSteps(row: CaseRow): number {

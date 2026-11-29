@@ -154,4 +154,9 @@ describe('faultRulesFor', () => {
     const puts = faultRulesFor(bigRun).rules.filter((rule) => rule.match.method === 'PUT');
     expect(puts.map((rule) => rule.match.resourceType)).toEqual(Object.keys(bigRun.faults.writes.weights).map(() => 'Encounter'));
   });
+
+  it('faults creates of a Condition (record diagnosis) like any other write', () => {
+    const conditions = faultRulesFor(bigRun).rules.filter((rule) => rule.match.method === 'POST' && rule.match.resourceType === 'Condition');
+    expect(conditions).toHaveLength(Object.keys(bigRun.faults.writes.weights).length);
+  });
 });

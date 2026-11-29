@@ -26,12 +26,13 @@ function entry(resourceType: string, effect: Effect, opts: { visitKey?: string; 
 }
 
 describe('report', () => {
-  it('is empty for one visit whose four effects land once and in order', () => {
+  it('is empty for one visit whose five effects land once and in order', () => {
     const report = computeReport(
       [
         entry('Encounter', 'created'),
         entry('MedicationRequest', 'created'),
         entry('MedicationDispense', 'created'),
+        entry('Condition', 'created'),
         entry('Encounter', 'updated'),
       ],
       null,
@@ -71,6 +72,15 @@ describe('report', () => {
     const late = entry('MedicationRequest', 'created', { id: 'MR-2' });
     expect(computeReport([encounter, request, dispense, late], null).outOfOrder).toEqual([
       { visitKey: 'V-1', seq: late.seq, effect: 'MedicationRequest created', reason: 'after "MedicationDispense created"' },
+    ]);
+  });
+
+  it('flags a diagnosis recorded before the dispense landed', () => {
+    const encounter = entry('Encounter', 'created');
+    const request = entry('MedicationRequest', 'created');
+    const condition = entry('Condition', 'created');
+    expect(computeReport([encounter, request, condition], null).outOfOrder).toEqual([
+      { visitKey: 'V-1', seq: condition.seq, effect: 'Condition created', reason: 'before "MedicationDispense created"' },
     ]);
   });
 

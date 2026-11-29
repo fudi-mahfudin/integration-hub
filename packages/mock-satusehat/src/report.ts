@@ -1,7 +1,7 @@
 import type { LogEntry } from './submission-log.js';
 
 /** The order a visit's effects must land in at SATUSEHAT. */
-const EXPECTED_ORDER = ['Encounter created', 'MedicationRequest created', 'MedicationDispense created', 'Encounter updated'] as const;
+const EXPECTED_ORDER = ['Encounter created', 'MedicationRequest created', 'MedicationDispense created', 'Condition created', 'Encounter updated'] as const;
 
 /**
  * A duplicate submission (GLOSSARY.md): more than one record created for one

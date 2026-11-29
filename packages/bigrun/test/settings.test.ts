@@ -42,7 +42,7 @@ describe('loadSettings', () => {
     const ci = loadSettings(committed, ['--ci']);
     expect(ci.kind).toBe('ci');
     expect(ci.bigRun.events).toMatchObject({ visits: 200, uniqueEvents: 800, duplicates: 200, total: 1000 });
-    expect(ci.bigRun.invariants.hubSide).toMatchObject({ completedCases: 200, completedSteps: 800 });
+    expect(ci.bigRun.invariants.hubSide).toMatchObject({ completedCases: 200, completedSteps: 1000 });
     expect(ci.bigRun.duplicateTiming).toEqual(full.duplicateTiming);
     expect(ci.bigRun.eventMix).toEqual(full.eventMix);
     expect(ci.bigRun.faults).toEqual(full.faults);

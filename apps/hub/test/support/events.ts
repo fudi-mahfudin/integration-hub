@@ -86,7 +86,7 @@ export function visitFinished(overrides: { visitId?: string; data?: Record<strin
     type: 'visit.finished',
     visitId: overrides.visitId ?? newVisitId(),
     occurredAt: '2026-03-02T09:00:00+07:00',
-    data: { finishedAt: '2026-03-02T09:00:00+07:00', ...overrides.data },
+    data: { finishedAt: '2026-03-02T09:00:00+07:00', diagnosis: { code: 'J00', display: 'Acute nasopharyngitis [common cold]' }, ...overrides.data },
   };
 }
 

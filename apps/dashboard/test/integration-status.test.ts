@@ -38,13 +38,13 @@ describe('the Integration status screen, read from Prometheus', () => {
     });
   });
 
-  it('the steps table: success rate over 1h, outbox lag and claimable steps now, dead letters over 1h and 24h, for each of the four steps', async () => {
+  it('the steps table: success rate over 1h, outbox lag and claimable steps now, dead letters over 1h and 24h, for each of the five steps', async () => {
     const perStep = (values: Record<string, number>): FakeSeries[] => Object.entries(values).map(([step, v]) => ({ labels: { step }, value: String(v) }));
     const status = await statusFrom((q) => {
       if (q.includes('step_attempts_total') && q.includes('outcome="success"')) return perStep({ create_visit: 9, submit_prescription: 3 });
       if (q.includes('step_attempts_total')) return perStep({ create_visit: 10, submit_prescription: 4, submit_dispense: 0 });
-      if (q.includes('outbox_lag_seconds')) return perStep({ create_visit: 0, submit_prescription: 12.5, submit_dispense: 0, update_visit: 0 });
-      if (q.includes('outbox_claimable_steps')) return perStep({ create_visit: 0, submit_prescription: 3, submit_dispense: 0, update_visit: 0 });
+      if (q.includes('outbox_lag_seconds')) return perStep({ create_visit: 0, submit_prescription: 12.5, submit_dispense: 0, record_diagnosis: 0, update_visit: 0 });
+      if (q.includes('outbox_claimable_steps')) return perStep({ create_visit: 0, submit_prescription: 3, submit_dispense: 0, record_diagnosis: 0, update_visit: 0 });
       if (q.includes('steps_dead_lettered_total')) return perStep(windowOf(q) === 'day' ? { submit_prescription: 5 } : { submit_prescription: 1 });
       return [];
     });
@@ -53,6 +53,7 @@ describe('the Integration status screen, read from Prometheus', () => {
       { step: 'create_visit', successRateHour: 0.9, outboxLagSeconds: 0, claimable: 0, deadLetters: { hour: 0, day: 0 } },
       { step: 'submit_prescription', successRateHour: 0.75, outboxLagSeconds: 12.5, claimable: 3, deadLetters: { hour: 1, day: 5 } },
       { step: 'submit_dispense', successRateHour: null, outboxLagSeconds: 0, claimable: 0, deadLetters: { hour: 0, day: 0 } },
+      { step: 'record_diagnosis', successRateHour: null, outboxLagSeconds: 0, claimable: 0, deadLetters: { hour: 0, day: 0 } },
       { step: 'update_visit', successRateHour: null, outboxLagSeconds: 0, claimable: 0, deadLetters: { hour: 0, day: 0 } },
     ]);
   });

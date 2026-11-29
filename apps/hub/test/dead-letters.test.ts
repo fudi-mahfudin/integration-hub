@@ -110,7 +110,7 @@ describe('dead letters in the case list and the dead-letter summary (#38)', () =
 
     expect((await list('?step=submit_dispense')).map((c) => c.caseId)).toEqual([cases().mismatch.caseId]);
     expect((await list('?status=completed')).map((c) => c.caseId)).toEqual([cases().completed.caseId]);
-    expect((await list('?status=completed'))[0]).toMatchObject({ currentStep: null, deadLetterReason: null, attempts: 4 });
+    expect((await list('?status=completed'))[0]).toMatchObject({ currentStep: null, deadLetterReason: null, attempts: 5 });
   });
 
   it('names the local code a MAPPING_MISSING case lacks a mapping for, and no other case has one', async () => {

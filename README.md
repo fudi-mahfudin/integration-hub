@@ -15,6 +15,7 @@ A hub that takes pharmacy events from a hospital's source system and delivers th
 - [0005](docs/adr/0005-search-then-create.md) Search SATUSEHAT by local identifier before every create
 - [0006](docs/adr/0006-mock-validates-independently.md) The mock SATUSEHAT enforces validation rules with its own implementation
 - [0007](docs/adr/0007-cases-end-by-completion-or-operator-abandonment.md) Cases end only by completion or by an operator abandoning them
+- [0009](docs/adr/0009-diagnosis-as-a-condition-step.md) A finished visit carries its diagnosis, recorded as a Condition by its own step
 
 **Why not microservices.** The guarantees this project exists to show (idempotent ingest, order per case, effect-once) are easiest to prove when the state they depend on sits in one Postgres database behind one transaction boundary. Splitting the hub would add network hops, distributed transactions and deployment surface without solving a problem the project has, and a message broker would bring back the dual write the outbox removes. The hub is one codebase with explicit module boundaries, deployed as a hub service and a worker process. The mock SATUSEHAT and the source simulator are separate programs only because they stand in for external systems. See ADR 0001 and 0002.
 
@@ -30,12 +31,13 @@ This is the design the hub is built to; the ingest and dead-letter codes below l
 |---|---|
 | Compounded drugs | A compounded item has several ingredients, each with its own KFA code and quantity. A case carries exactly one drug item with one KFA product. |
 | Tapering regimens | A tapering dose needs a sequence of dosage instructions. The hub sends one dosage instruction per prescription item. |
-| Prescription document references | The source event contract carries no document, and nothing in the four-step flow needs one. |
-| Weight/height observations | They are separate Observation records outside the four pharmacy steps (create visit, submit prescription, submit dispense, update visit). |
+| Prescription document references | The source event contract carries no document, and none of the pharmacy steps needs one. |
+| Weight/height observations | They are separate Observation records outside the pharmacy steps (create visit, submit prescription, submit dispense, record diagnosis, update visit). |
 | The national prescription number | Prescriptions are identified only by the hospital's own identifiers under the `prescription/{org}` and `prescription-item/{org}` systems. |
 | The outpatient-pharmacy visit flow | Only the hospital-side flow is modelled, so `Encounter.serviceType` 64 (Pharmacy) is never sent. |
 | Multi-item prescriptions | One step in flight per case is what keeps visit records from being duplicated. One case per item would share the visit steps across cases and break that, so a prescription without exactly one item is rejected at ingest with `UNSUPPORTED_MULTI_ITEM` (ADR 0004). |
 | Therapeutic substitution | Only substitution within the same KFA 91 set (a different product with the same active ingredients) is supported. A dispense with different active ingredients dead-letters the case with `UNSUPPORTED_THERAPEUTIC_SUBSTITUTION`. |
+| Secondary diagnoses | `visit.finished` carries one diagnosis, recorded as one Condition and sent as the Encounter's discharge diagnosis, rank 1 (ADR 0009). |
 | Patient creation | Registering a patient at SATUSEHAT is not a pharmacy act. A patient not found by NIK or the documented fallbacks dead-letters the case with `PATIENT_NOT_FOUND`, and one the lookup can't tell apart from another with `PATIENT_AMBIGUOUS`. |
 
 Abandoning a case leaves the records its completed steps created at SATUSEHAT in place; cleaning them up is a hospital operations task (ADR 0007).
@@ -44,7 +46,7 @@ Abandoning a case leaves the records its completed steps created at SATUSEHAT in
 
 | Risk | Why it is taken |
 |---|---|
-| `Encounter.diagnosis` is not sent when the update visit step closes a visit | Only the Encounter resource page stars it; the rule dictionary and the guide don't require it, and the source event contract carries no diagnosis (a Condition is out of scope). If SATUSEHAT turns out to require it on a `finished` Encounter, every update visit will be rejected, and the contract needs a diagnosis field. |
+| The diagnosis Condition is found again by searching its `condition/{org}` identifier | SATUSEHAT requires `Encounter.diagnosis` on a `finished` Encounter (rule 10457, seen in contract check run `20261128120120`), so `visit.finished` now carries the visit's ICD-10 diagnosis and a record diagnosis step creates its Condition (ADR 0009). Search-then-create (ADR 0005) assumes the sandbox can search Conditions by identifier; the contract check's `condition-search` probe is what confirms it. Cases closed before this change keep an Encounter with no diagnosis. |
 
 ## Commitments
 

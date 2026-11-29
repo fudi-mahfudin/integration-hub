@@ -61,9 +61,10 @@ export interface MissingMapping {
 /**
  * The one local code each mapping step maps, by its kind and its JSON path
  * in the source event the step reads (docs/api.md, MAPPING_MISSING).
- * Update visit maps nothing: it re-sends what create visit pinned.
+ * Record diagnosis maps nothing (the source sends the ICD-10 code), nor does
+ * update visit: it re-sends what create visit pinned.
  */
-const MAPPED_CODE: Record<Exclude<StepName, 'update_visit'>, { kind: MissingMapping['kind']; path: string[] }> = {
+const MAPPED_CODE: Record<Exclude<StepName, 'record_diagnosis' | 'update_visit'>, { kind: MissingMapping['kind']; path: string[] }> = {
   create_visit: { kind: 'locations', path: ['data', 'locationCode'] },
   submit_prescription: { kind: 'drugs', path: ['data', 'items', '0', 'drugCode'] },
   submit_dispense: { kind: 'drugs', path: ['data', 'drugCode'] },

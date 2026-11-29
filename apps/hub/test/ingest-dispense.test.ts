@@ -36,7 +36,7 @@ describe('ingest: drug.dispensed', () => {
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ visitId, type: 'drug.dispensed', caseStatus: 'active' });
     const view = await caseOf(res);
-    expect(view.steps.map((s) => s.state)).toEqual(['ready', 'blocked', 'blocked', 'awaiting_event']);
+    expect(view.steps.map((s) => s.state)).toEqual(['ready', 'blocked', 'blocked', 'awaiting_event', 'awaiting_event']);
     expectAtMostOneStepInMotion(view);
   });
 

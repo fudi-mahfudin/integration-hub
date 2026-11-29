@@ -103,7 +103,7 @@ describe('workers claiming from the outbox', () => {
     expect(await stack.mock.client.report()).toEqual({ faultSeed: 34, duplicates: [], outOfOrder: [], overlap: [] });
     for (const view of views) {
       expect(view.status).toBe('completed');
-      expect(view.steps.map((s) => s.attempts)).toEqual([1, 1, 1, 1]);
+      expect(view.steps.map((s) => s.attempts)).toEqual([1, 1, 1, 1, 1]);
     }
     // Every request was slowed: the workers had every chance to collide.
     const entries = await stack.mock.client.log();

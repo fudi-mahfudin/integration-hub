@@ -80,6 +80,7 @@ const bigRunSchema = z.object({
         z.literal('Encounter created'),
         z.literal('MedicationRequest created'),
         z.literal('MedicationDispense created'),
+        z.literal('Condition created'),
         z.literal('Encounter updated'),
       ]),
       mockReportSectionsEmpty: z.tuple([z.literal('duplicates'), z.literal('outOfOrder'), z.literal('overlap')]),
@@ -213,7 +214,7 @@ function scaledForCi(bigRun: BigRunCommitments, visits: number): BigRunCommitmen
   return {
     ...bigRun,
     events: { ...events, visits, uniqueEvents, duplicates, total: uniqueEvents + duplicates },
-    invariants: { ...bigRun.invariants, hubSide: { ...bigRun.invariants.hubSide, completedCases: visits, completedSteps: uniqueEvents } },
+    invariants: { ...bigRun.invariants, hubSide: { ...bigRun.invariants.hubSide, completedCases: visits, completedSteps: visits * bigRun.invariants.mockSide.effectsPerVisitInOrder.length } },
   };
 }
 
@@ -244,8 +245,12 @@ function checkConsistency(bigRun: BigRunCommitments): void {
   if (invariants.hubSide.completedCases !== events.visits) {
     problems.push(`invariants.hubSide.completedCases must be events.visits (${events.visits}), got ${invariants.hubSide.completedCases}`);
   }
-  if (invariants.hubSide.completedSteps !== events.uniqueEvents) {
-    problems.push(`invariants.hubSide.completedSteps must be events.uniqueEvents (${events.uniqueEvents}), got ${invariants.hubSide.completedSteps}`);
+  // One step per effect: a visit's four events release five steps (ADR 0009).
+  const stepsPerVisit = invariants.mockSide.effectsPerVisitInOrder.length;
+  if (invariants.hubSide.completedSteps !== events.visits * stepsPerVisit) {
+    problems.push(
+      `invariants.hubSide.completedSteps must be events.visits × the ${stepsPerVisit} effects per visit (${events.visits * stepsPerVisit}), got ${invariants.hubSide.completedSteps}`,
+    );
   }
   if (problems.length > 0) throw new SettingsError(`the commitments don't add up: ${problems.join('; ')}`);
 }

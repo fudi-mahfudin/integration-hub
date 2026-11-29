@@ -75,6 +75,13 @@ describe('planBatch: a seeded batch of fictional visits drawn from the world dat
     }
   });
 
+  it('finishes every visit with an ICD-10 diagnosis, more than one diagnosis across the batch', () => {
+    const plan = planBatch(world, options);
+    const diagnoses = plan.visits.map((visit) => z.object({ code: z.string(), display: z.string().min(1) }).parse(bodyOf(plan, visit.visitId, 'visit.finished').data.diagnosis));
+    for (const { code } of diagnoses) expect(code).toMatch(/^[A-Z]\d{2}(\.[0-9A-Z]{1,4})?$/);
+    expect(new Set(diagnoses.map((d) => d.code)).size).toBeGreaterThan(1);
+  });
+
   it('hands every dispense over with a batch: a lot and a plain expiry date', () => {
     const plan = planBatch(world, options);
     for (const visit of plan.visits) {

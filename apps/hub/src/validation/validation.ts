@@ -8,6 +8,7 @@
 import type { OrganizationId } from '../auth/source-systems.js';
 import type { RemoteId } from '../cases/case-model.js';
 import { judgeDispense, type KfaCode, type KfaProduct } from '../kfa/kfa-product.js';
+import { checkCondition } from './condition-rules.js';
 import { checkEncounter, checkEncounterUpdate } from './encounter-rules.js';
 import { checkMedicationDispense } from './medication-dispense-rules.js';
 import { checkMedicationRequest } from './medication-request-rules.js';
@@ -86,6 +87,15 @@ export type StepPayload =
       medicationDispense: unknown;
     }
   | {
+      step: 'record_diagnosis';
+      /** The case's organization: the `{org}` of its identifier system. */
+      organizationId: OrganizationId;
+      /** Record diagnosis maps nothing: the source system sends the ICD-10 code itself. */
+      missingMappings: readonly [];
+      /** The Condition about to be sent; null when the recorded `visit.finished` carries no diagnosis (migration 0014). */
+      condition: unknown;
+    }
+  | {
       step: 'update_visit';
       /** The case's organization: the `{org}` of its identifier system and its serviceProvider. */
       organizationId: OrganizationId;
@@ -124,6 +134,11 @@ export function validateStepPayload(payload: StepPayload): Violation[] {
       }
       if (payload.medicationRequest !== null) checkMedicationRequest(payload.medicationRequest, payload.organizationId, fail);
       else if (payload.missingMappings.length === 0) add('PAYLOAD_INVALID', 'no MedicationRequest was built, yet no mapping is missing');
+      break;
+    }
+    case 'record_diagnosis': {
+      if (payload.condition !== null) checkCondition(payload.condition, payload.organizationId, fail);
+      else fail('Condition.code', 'cannot be built: the recorded visit.finished carries no diagnosis (it was recorded before diagnoses were required, ADR 0009)');
       break;
     }
     case 'update_visit': {

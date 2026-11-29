@@ -369,6 +369,7 @@ function readCaseAtRest(db: Kysely<Database>, caseId: CaseId): Promise<CaseAtRes
           create_visit: stepOf('create_visit'),
           submit_prescription: stepOf('submit_prescription'),
           submit_dispense: stepOf('submit_dispense'),
+          record_diagnosis: stepOf('record_diagnosis'),
           update_visit: stepOf('update_visit'),
         },
         // Stored at ingest from a validated prescription.written or drug.dispensed.

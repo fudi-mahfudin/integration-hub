@@ -96,6 +96,7 @@ export function caseView(overrides: Record<string, unknown> = {}) {
         ],
       },
       awaiting('submit_dispense', 'drug.dispensed'),
+      awaiting('record_diagnosis', 'visit.finished'),
       awaiting('update_visit', 'visit.finished'),
     ],
     ...overrides,

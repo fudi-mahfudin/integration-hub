@@ -44,7 +44,7 @@ describe('abandonment: an operator ends a case that can never complete (ADR 0007
     expect(res.status).toBe(200);
     const view = caseViewSchema.parse(await res.json());
     expect(view).toMatchObject({ caseId, status: 'abandoned', waitingFor: null, waitingSince: null, stalled: false });
-    expect(view.steps.map((s) => s.state)).toEqual(['abandoned', 'abandoned', 'abandoned', 'abandoned']);
+    expect(view.steps.map((s) => s.state)).toEqual(['abandoned', 'abandoned', 'abandoned', 'abandoned', 'abandoned']);
     expect(view.abandonment).toEqual({
       note: 'The hospital confirmed the visit was registered by mistake',
       abandonedAt: expect.stringMatching(/Z$/),
@@ -108,7 +108,7 @@ describe('abandonment: an operator ends a case that can never complete (ADR 0007
       expect.objectContaining({ code: 'CASE_ABANDONED', eventType: 'visit.started' }),
       expect.objectContaining({ code: 'CASE_ABANDONED', eventType: 'prescription.written' }),
     ]);
-    expect(view.steps.map((s) => s.state)).toEqual(['abandoned', 'abandoned', 'abandoned', 'abandoned']);
+    expect(view.steps.map((s) => s.state)).toEqual(['abandoned', 'abandoned', 'abandoned', 'abandoned', 'abandoned']);
   });
 
   it('is for the admin key only: 401 without a key, 403 for a source system’s key; an unknown case is 404', async () => {

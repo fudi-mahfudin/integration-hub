@@ -4,7 +4,7 @@ import type { Brand } from '../brand.js';
 import type { PrescriptionId, RemoteId, RemoteIdentifier, VisitId } from '../cases/case-model.js';
 import type { SatusehatConfig } from '../config.js';
 import { SatusehatRequestError, SatusehatResponseError } from './errors.js';
-import { encounterSystem, KFA_SYSTEM, prescriptionSystem, type FhirResource } from './resources.js';
+import { conditionSystem, encounterSystem, KFA_SYSTEM, prescriptionSystem, type FhirResource } from './resources.js';
 import type { AttemptCalls, SatusehatTransport } from './transport.js';
 
 /** A SATUSEHAT patient's or practitioner's IHS number. */
@@ -94,6 +94,10 @@ export interface SatusehatClient {
   findMedicationDispenses(identifier: PrescriptionIdentifier): Promise<RemoteIdentifier[]>;
   /** Sends a built MedicationDispense (see `dispenseMedicationDispenseResource`); resolves to the record SATUSEHAT stored. */
   createMedicationDispense(medicationDispense: FhirResource): Promise<RemoteIdentifier>;
+  /** Every Condition under the visit's `condition/{org}` business identifier (ADR 0009). */
+  findConditions(identifier: VisitIdentifier): Promise<RemoteIdentifier[]>;
+  /** Sends a built Condition (see `visitConditionResource`); resolves to the record SATUSEHAT stored. */
+  createCondition(condition: FhirResource): Promise<RemoteIdentifier>;
   /**
    * Every Encounter under the visit's business identifier, with the fields
    * reconciliation compares (#39): `status`, `subject`,
@@ -229,6 +233,7 @@ export function createSatusehatClient(deps: {
   const encounterRecord = remoteIdentifierOf('Encounter');
   const medicationRequestRecord = remoteIdentifierOf('MedicationRequest');
   const medicationDispenseRecord = remoteIdentifierOf('MedicationDispense');
+  const conditionRecord = remoteIdentifierOf('Condition');
 
   return {
     findPatientsByNik: async (nik) => ihsNumbers(await searchRecords('Patient', `${NIK_SYSTEM}|${nik}`)),
@@ -265,6 +270,12 @@ export function createSatusehatClient(deps: {
     async createMedicationDispense(medicationDispense) {
       const stored = parse(storedRecordSchema, 'POST', await call('POST', 'MedicationDispense', 201, medicationDispense));
       return medicationDispenseRecord(stored);
+    },
+    findConditions: async ({ organizationId, visitId }) =>
+      (await searchRecords('Condition', `${conditionSystem(organizationId)}|${visitId}`)).map(conditionRecord),
+    async createCondition(condition) {
+      const stored = parse(storedRecordSchema, 'POST', await call('POST', 'Condition', 201, condition));
+      return conditionRecord(stored);
     },
     readEncounters: ({ organizationId, visitId }) =>
       readRecords('Encounter', (r) => ({

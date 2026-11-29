@@ -16,7 +16,8 @@ type Json = Record<string, unknown>;
  * Checks a submitted Encounter against the rules the mock enforces: the
  * mandatory fields (rule dictionary 10117-10124 plus the resource page's
  * stars), `+00:00` times, the date floor, `finished` needing an end after
- * its start (10121), and exactly one `encounter/{org}` identifier, where
+ * its start (10121) and a `diagnosis` referencing a Condition (10457,
+ * seen at the sandbox, #83), and exactly one `encounter/{org}` identifier, where
  * `{org}` and the serviceProvider are the submitting client's organization
  * (one client maps to one organization). Returns every violation; empty means valid.
  */
@@ -73,6 +74,11 @@ export function validateEncounter(body: unknown, clientOrganizationId: string): 
     if (period?.end === undefined) fail('Encounter.period.end', 'is required when status is "finished" (10121)');
     else if (start !== undefined && end !== undefined && end <= start) {
       fail('Encounter.period.end', `must be later than period.start when status is "finished", got ${describe(period.end)} (10121)`);
+    }
+    const diagnoses = nonEmptyArray(body.diagnosis);
+    if (!diagnoses) fail('Encounter.diagnosis', 'is required when status is "finished" (10457)');
+    else if (!diagnoses.some((d) => isObject(d) && isReferenceTo(d.condition, 'Condition'))) {
+      fail('Encounter.diagnosis', `needs a condition referencing "Condition/{id}" when status is "finished", got ${describe(body.diagnosis)} (10457)`);
     }
   }
 

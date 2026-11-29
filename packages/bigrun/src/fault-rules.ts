@@ -14,6 +14,7 @@ export const WRITES = [
   { method: 'POST', resourceType: 'Encounter' },
   { method: 'POST', resourceType: 'MedicationRequest' },
   { method: 'POST', resourceType: 'MedicationDispense' },
+  { method: 'POST', resourceType: 'Condition' },
   { method: 'PUT', resourceType: 'Encounter' },
 ] as const;
 

@@ -105,10 +105,13 @@ A dispense and its prescription may arrive in either order. Whichever arrives se
 | Field | Rules |
 |---|---|
 | `finishedAt` | When the visit ended. A time (see [Times](#times)), not before the date floor. |
+| `diagnosis` | Required: the visit's principal diagnosis, `{ code, display }` (ADR 0009). `code` is an ICD-10 code written with a capital letter, two digits and optionally a dot and up to four more characters (`J00`, `A09.0`); anything else is `INVALID_FORMAT`. `display` is its name, 1-250 characters. The hub checks only the code's shape; whether it exists is SATUSEHAT's to say. One diagnosis per visit: secondary diagnoses are not supported. |
 
-A visit's two events may arrive in either order. Whichever arrives second is checked against the first: `finishedAt` must be later than `startedAt`, compared as instants truncated to the second (as SATUSEHAT takes them), or it is [`422 FINISHED_BEFORE_STARTED`](#finished_before_started). A second `visit.finished` for the visit is `409 EVENT_ALREADY_RECORDED`. The visit's Encounter is updated once the dispense has been submitted, and the case is then `completed`.
+A visit's two events may arrive in either order. Whichever arrives second is checked against the first: `finishedAt` must be later than `startedAt`, compared as instants truncated to the second (as SATUSEHAT takes them), or it is [`422 FINISHED_BEFORE_STARTED`](#finished_before_started). A second `visit.finished` for the visit is `409 EVENT_ALREADY_RECORDED`. A `visit.finished` releases two steps: once the dispense has been submitted, the visit's diagnosis is recorded, then its Encounter is updated, and the case is then `completed`.
 
-**Update visit.** The hub sends the Encounter create visit stored again, `PUT Encounter/{id}`, with `status: finished` and `period.end`, using the patient, practitioner and Location create visit pinned. `Encounter.diagnosis` is not sent (see the README's known risks). It first searches the visit's `encounter/{org}` identifier: if the Encounter there is already finished at the same end, an earlier attempt's update landed, and the hub adopts it instead of sending it again. The step stores the Encounter's new `meta.versionId`.
+**Record diagnosis.** SATUSEHAT rejects a `finished` Encounter without a diagnosis (rule 10457), and a diagnosis is a Condition. The hub sends `POST Condition`: `active`, category `encounter-diagnosis`, the ICD-10 `code` and `display`, on the visit's Encounter and the patient create visit pinned, `recordedDate` the `finishedAt`, under the business identifier `condition/{org}|{visitId}`. It first searches that identifier and adopts the one Condition it finds (more than one is `REMOTE_RECORD_AMBIGUOUS`).
+
+**Update visit.** The hub sends the Encounter create visit stored again, `PUT Encounter/{id}`, with `status: finished` and `period.end`, using the patient, practitioner and Location create visit pinned, and one `diagnosis`: the Condition record diagnosis stored, as the discharge diagnosis (`DD`), rank 1. It first searches the visit's `encounter/{org}` identifier: if the Encounter there is already finished at the same end, an earlier attempt's update landed, and the hub adopts it instead of sending it again. The step stores the Encounter's new `meta.versionId`.
 
 ### Times
 
@@ -139,7 +142,7 @@ The cases, newest first, one summary row each, a page at a time. A source system
 |---|---|
 | `status` | Only cases in this status: `waiting`, `active`, `dead_lettered`, `completed` or `abandoned`. |
 | `stalled` | `true`: only [stalled](#get-v1casesid) cases, as of the read. `false`: every other case. |
-| `step` | Only cases whose current step (the earliest step not `completed`) is this one: `create_visit`, `submit_prescription`, `submit_dispense` or `update_visit`. A completed case has none. |
+| `step` | Only cases whose current step (the earliest step not `completed`) is this one: `create_visit`, `submit_prescription`, `submit_dispense`, `record_diagnosis` or `update_visit`. A completed case has none. |
 | `source` | Only this source system's cases. An unregistered id matches none. |
 | `visitId` | Only the case of this visit. |
 | `reason` | Only `dead_lettered` cases with this [dead-letter reason](#dead-letter-reasons). |
@@ -172,13 +175,13 @@ A case must match every parameter given. A bad value is [`422 VALIDATION_FAILED`
 }
 ```
 
-`nextCursor` is `null` on the last page. `currentStep` is `null` for a completed case; `attempts` is how many times workers have claimed the case's steps, all four together; `updatedAt` is when the case last changed: an accepted event, an attempt's outcome, a replay or an abandonment (a worker claiming a step alone doesn't change it, though it raises `attempts`). The other fields mean what they mean in [`GET /v1/cases/{id}`](#get-v1casesid).
+`nextCursor` is `null` on the last page. `currentStep` is `null` for a completed case; `attempts` is how many times workers have claimed the case's steps, all five together; `updatedAt` is when the case last changed: an accepted event, an attempt's outcome, a replay or an abandonment (a worker claiming a step alone doesn't change it, though it raises `attempts`). The other fields mean what they mean in [`GET /v1/cases/{id}`](#get-v1casesid).
 
 **Paging while cases change.** The order is fixed when a case opens and never changes, and a cursor names a place in it. So paging through to the end shows every case that exists when the first page is read and matches the parameters throughout exactly once, however cases change meanwhile. A case opened, or one that stops or starts matching a filter, while you page may or may not be shown; new cases are listed first, so ask for the first page again to see them.
 
 ## `GET /v1/cases/{id}`
 
-A case's [summary row](#get-v1cases), what an operator did to it, its source events, and its four steps in order. A source system sees only its own cases; any other id is [`404 NOT_FOUND`](#not_found). The admin API key sees every case.
+A case's [summary row](#get-v1cases), what an operator did to it, its source events, and its five steps in order. A source system sees only its own cases; any other id is [`404 NOT_FOUND`](#not_found). The admin API key sees every case.
 
 ```json
 {
@@ -225,6 +228,7 @@ A case's [summary row](#get-v1cases), what an operator did to it, its source eve
     },
     { "step": "submit_prescription", "eventType": "prescription.written", "state": "awaiting_event", "attempts": 0, "deadLetterReason": null, "availableAt": null, "remote": null, "pins": null, "attemptLog": [] },
     { "step": "submit_dispense", "eventType": "drug.dispensed", "state": "awaiting_event", "attempts": 0, "deadLetterReason": null, "availableAt": null, "remote": null, "pins": null, "attemptLog": [] },
+    { "step": "record_diagnosis", "eventType": "visit.finished", "state": "awaiting_event", "attempts": 0, "deadLetterReason": null, "availableAt": null, "remote": null, "pins": null, "attemptLog": [] },
     { "step": "update_visit", "eventType": "visit.finished", "state": "awaiting_event", "attempts": 0, "deadLetterReason": null, "availableAt": null, "remote": null, "pins": null, "attemptLog": [] }
   ]
 }
@@ -252,7 +256,7 @@ Case status: `waiting`, `active`, `dead_lettered`, `completed`, `abandoned`. Ste
 | `steps[].remote` | The record the step stored at SATUSEHAT, by its remote identifier and `meta.versionId`; `null` until the step completes. |
 | `steps[].deadLetterReason` | Why the step was dead-lettered; `null` unless it was. A step abandoned while dead-lettered keeps it. |
 | `steps[].availableAt` | For a step in `retry_wait`, when a worker may claim it again (UTC); otherwise `null`. See [Retries](#retries). |
-| `steps[].pins` | The values the step sent, pinned when it completed; later steps read these, never the live mappings or lookups. Create visit pins `patientIhsNumber`, `practitionerIhsNumber` and `locationId`. Submit prescription pins the prescribed KFA product (`kfaCode`, `kfaLevel`, `parent92`, `activeIngredients`, its 91 codes) and `requesterIhsNumber`. Submit dispense pins the dispensed KFA product (the same four fields) and `pharmacistIhsNumber`. Update visit pins the create visit values it sent again. `null` until the step completes. |
+| `steps[].pins` | The values the step sent, pinned when it completed; later steps read these, never the live mappings or lookups. Create visit pins `patientIhsNumber`, `practitionerIhsNumber` and `locationId`. Submit prescription pins the prescribed KFA product (`kfaCode`, `kfaLevel`, `parent92`, `activeIngredients`, its 91 codes) and `requesterIhsNumber`. Submit dispense pins the dispensed KFA product (the same four fields) and `pharmacistIhsNumber`. Record diagnosis pins `patientIhsNumber` and the `diagnosis` it sent. Update visit pins the create visit values it sent again. `null` until the step completes. |
 | `steps[].attemptLog` | Every attempt at the step, oldest first. Append-only. |
 | `attemptLog[].outcome` | `completed`; `dead_lettered`; `failed` (it failed transiently: the step waits in `retry_wait`, or, if this was its last allowed attempt, is dead-lettered with `errorCode` `RETRIES_EXHAUSTED`); `attempt_budget_exceeded` (it had less time left than one call may take, so it stopped; transient, like `failed`); `lease_expired` (its lease ran out before it stored an outcome, and another attempt took the step over; it ended when the lease ran out, and an outcome it reaches later is thrown away); `worker_shutdown` (the worker carrying it out was shutting down and cut it short at its drain deadline; the step waits in `retry_wait` with `availableAt` the attempt's end, so another worker takes it at once. It counts as an attempt but never exhausts the attempt cap, and a write it sent may have been applied: the next attempt finds it by search-then-create); `discarded` (no longer written: shown only on attempts logged before `lease_expired` existed, whose late outcome was thrown away). |
 | `attemptLog[].errorCode` | The dead-letter reason the attempt reached (`RETRIES_EXHAUSTED` on a transient last attempt); otherwise `null`. |
@@ -273,7 +277,7 @@ Just before a step sends anything, step-time validation checks what it built. An
 | `KFA_LEVEL_INVALID` | The mapped KFA product has the wrong level: a prescription needs a 92 or 93, a dispense a 93. |
 | `UNSUPPORTED_THERAPEUTIC_SUBSTITUTION` | The dispensed product's active ingredients (its set of KFA 91 codes) differ from the prescribed product's. |
 | `SUBSTITUTION_MISMATCH` | Whether the dispense is a substitution, as judged from KFA, disagrees with the source's `substitution` declaration: a declared substitution that is none, or a substitution that wasn't declared. |
-| `PAYLOAD_INVALID` | The built payload breaks a mandatory-field, time-format, date-floor or identifier-system rule: a hub bug. The details are in the attempt log. |
+| `PAYLOAD_INVALID` | The built payload breaks a mandatory-field, time-format, date-floor or identifier-system rule: a hub bug. The details are in the attempt log. One exception is not a bug: record diagnosis of a `visit.finished` recorded before diagnoses were required (migration 0014) has no diagnosis to send (path `Condition.code`). A replay can't fix it, since source events are immutable, so an operator abandons the case (ADR 0007, 0009). |
 
 `UNSUPPORTED_THERAPEUTIC_SUBSTITUTION` and `SUBSTITUTION_MISMATCH` come from bad source data: replaying the case can't fix them. Lookups and search-then-create can also dead-letter a step:
 
@@ -283,7 +287,7 @@ Just before a step sends anything, step-time validation checks what it built. An
 | `PATIENT_AMBIGUOUS` | One of those searches found more than one patient, for example twins found by their mother's NIK and birth date. The hub stops there: a later, weaker search never decides between them. |
 | `PRACTITIONER_NOT_FOUND` | Neither `nik` nor `name` + `birthDate` + `gender` found anyone for the visit's `practitioner`, the prescription's `requester` or the dispense's `pharmacist`. |
 | `PRACTITIONER_AMBIGUOUS` | One of those searches found more than one practitioner. |
-| `REMOTE_RECORD_AMBIGUOUS` | More than one record at SATUSEHAT already carries the step's identifier (for create visit, `encounter/{org}` with the `visitId`; for submit prescription and submit dispense, `prescription/{org}` with the `prescriptionId`, which a MedicationDispense reuses), so the hub can't tell which one is the visit's. |
+| `REMOTE_RECORD_AMBIGUOUS` | More than one record at SATUSEHAT already carries the step's identifier (for create visit, `encounter/{org}` with the `visitId`; for submit prescription and submit dispense, `prescription/{org}` with the `prescriptionId`, which a MedicationDispense reuses; for record diagnosis, `condition/{org}` with the `visitId`), so the hub can't tell which one is the visit's. |
 | `REMOTE_RECORD_MISSING` | The visit's Encounter is gone from SATUSEHAT: update visit's search by `encounter/{org}` finds no record. |
 
 SATUSEHAT's answers can dead-letter a step too:

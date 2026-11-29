@@ -5,6 +5,7 @@ export const STEP_LABEL: Record<StepName, string> = {
   create_visit: 'Create visit',
   submit_prescription: 'Submit prescription',
   submit_dispense: 'Submit dispense',
+  record_diagnosis: 'Record diagnosis',
   update_visit: 'Update visit',
 };
 
