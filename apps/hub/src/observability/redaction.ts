@@ -40,12 +40,19 @@ const REDACTED_KEYS = new Set(
 );
 
 /**
+ * A practitioner IHS number's shapes as a regex source: 11 digits starting
+ * with 1, or `N` + 8 digits. Ingest accepts only these shapes (#98), so
+ * every practitioner IHS number an event names is one the scrub catches.
+ */
+export const PRACTITIONER_IHS_NUMBER_SHAPE = String.raw`1\d{10}|N\d{8}`;
+
+/**
  * Shapes scrubbed out of every string, whatever its key: a run of 16 or more
  * digits (a NIK), a patient IHS number (`P` + 11 digits), and a practitioner
  * IHS number (11 digits starting with 1, or `N` + 8 digits). Not a letter or
  * digit on either side, so 8-digit KFA codes and UUIDs are untouched.
  */
-const SCRUBBED_PATTERN = /\d{16,}|(?<![A-Za-z0-9])(?:P\d{11}|1\d{10}|N\d{8})(?![A-Za-z0-9])/g;
+const SCRUBBED_PATTERN = new RegExp(String.raw`\d{16,}|(?<![A-Za-z0-9])(?:P\d{11}|${PRACTITIONER_IHS_NUMBER_SHAPE})(?![A-Za-z0-9])`, 'g');
 
 /** `text` with every NIK and IHS-number shape replaced by `REDACTED`. */
 export function scrub(text: string): string {

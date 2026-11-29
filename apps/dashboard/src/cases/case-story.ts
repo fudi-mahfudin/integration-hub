@@ -117,7 +117,7 @@ export interface SentStep {
   remote: RemoteRecord | null;
   /** The values the step pinned, in the order the hub gives them; IHS numbers masked. */
   pins: { name: string; value: string }[];
-  /** How the step's latest attempt found each person: `nik`, `mother_nik_birth_date` or `name_birth_date_gender`. */
+  /** How the step's latest attempt found each person: `ihs_number`, `nik`, `mother_nik_birth_date` or `name_birth_date_gender`. */
   lookupMethods: Record<string, string>;
 }
 

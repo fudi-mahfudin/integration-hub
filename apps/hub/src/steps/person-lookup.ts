@@ -49,8 +49,9 @@ function byNik(deps: PersonLookupDeps, nik: Nik, search: () => Promise<IhsNumber
 
 /**
  * A search at SATUSEHAT every time: a fallback, never cached since a wrong
- * match would stick (#20), or the patient's NIK search, whose cache missed
- * the Cache run bar and was removed (#47).
+ * match would stick (#20); the patient's NIK search, whose cache missed
+ * the Cache run bar and was removed (#47); or a practitioner's IHS-number
+ * search, which a cache from that number to itself would save nothing on (#98).
  */
 const remoteSearch = (method: LookupMethod, search: () => Promise<IhsNumber[]>): PersonSearch => ({
   method,
@@ -85,9 +86,12 @@ export function lookUpPatient(deps: PersonLookupDeps, patient: PatientFacts, att
 
 /**
  * A practitioner's, requester's or pharmacist's IHS number, looked up on this
- * attempt by NIK, then by name + birthDate + gender, as far as the event
- * supplies them (#32). Only the NIK search goes through the
- * IHS-number cache (#47). See `lookUp` for how results decide.
+ * attempt by IHS number (#98), then NIK, then name + birthDate + gender, as
+ * far as the event supplies them (#32). An IHS number is searched first
+ * because it is the platform record's own id, and it is never taken on trust:
+ * the search must find exactly one practitioner, as any other does. Only the
+ * NIK search goes through the IHS-number cache (#47). See `lookUp` for how
+ * results decide.
  */
 export function lookUpPractitioner(
   deps: PersonLookupDeps,
@@ -96,8 +100,9 @@ export function lookUpPractitioner(
   attempt: AttemptFacts,
 ): Promise<PersonLookup> {
   const { satusehat } = deps;
-  const { nik } = practitioner;
+  const { ihsNumber, nik } = practitioner;
   const searches: PersonSearch[] = [];
+  if (ihsNumber !== undefined) searches.push(remoteSearch('ihs_number', () => satusehat.findPractitionersByIhsNumber(ihsNumber)));
   if (nik !== undefined) searches.push(byNik(deps, nik, () => satusehat.findPractitionersByNik(nik), attempt));
   const nameBirthDateGender = nameBirthDateGenderOf(practitioner);
   if (nameBirthDateGender) searches.push(remoteSearch('name_birth_date_gender', () => satusehat.findPractitionersByNameBirthDateGender(nameBirthDateGender)));

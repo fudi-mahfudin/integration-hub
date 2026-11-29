@@ -131,7 +131,26 @@ describe('ingest: visit.started schema', () => {
     expect(res.status).toBe(202);
   });
 
-  it('a practitioner with neither nik nor name + birthDate + gender is REQUIRED', async () => {
+  it.each([
+    ['11 digits starting with 1', '10000000099'],
+    ['N + 8 digits', 'N10000001'],
+  ])('a practitioner may be identified by an ihsNumber of %s alone', async (_, ihsNumber) => {
+    const res = await postEvent(hub.baseUrl, { body: visitStarted({ data: { practitioner: { ihsNumber } } }) });
+
+    expect(res.status).toBe(202);
+  });
+
+  it.each([
+    ['a patient IHS number', 'P02478375538'],
+    ['10 digits', '1000191588'],
+    ['11 digits not starting with 1', '20001915884'],
+  ])('a practitioner ihsNumber that is %s is INVALID_FORMAT', async (_, ihsNumber) => {
+    expect(await violations(visitStarted({ data: { practitioner: { ihsNumber } } }))).toEqual([
+      { path: '/data/practitioner/ihsNumber', code: 'INVALID_FORMAT' },
+    ]);
+  });
+
+  it('a practitioner with neither ihsNumber, nik nor name + birthDate + gender is REQUIRED', async () => {
     expect(await violations(visitStarted({ data: { practitioner: { name: 'Dokter Fiktif' } } }))).toEqual([
       { path: '/data/practitioner', code: 'REQUIRED' },
     ]);
