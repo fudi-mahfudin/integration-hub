@@ -15,6 +15,7 @@ const REASON_CLASS: Record<string, ReasonClass> = {
   PAYLOAD_INVALID: 'replayable',
   REMOTE_RECORD_MISSING: 'replayable',
   REMOTE_RECORD_AMBIGUOUS: 'replayable',
+  CONDITION_ON_STALE_ENCOUNTER: 'replayable',
   UNSUPPORTED_THERAPEUTIC_SUBSTITUTION: 'source_data',
   SUBSTITUTION_MISMATCH: 'source_data',
   PATIENT_AMBIGUOUS: 'source_data',

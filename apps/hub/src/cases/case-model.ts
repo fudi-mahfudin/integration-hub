@@ -71,6 +71,8 @@ export interface RemoteIdentifier {
  * `REMOTE_RECORD_AMBIGUOUS`: search-then-create found more than one record
  * under the step's business identifier (ADR 0005); `REMOTE_RECORD_MISSING`:
  * a stored remote identifier is gone and a search finds no record (#10).
+ * `CONDITION_ON_STALE_ENCOUNTER`: update visit found the visit's Encounter
+ * under a new id, but the Condition record diagnosis stored is not on it (#91).
  * `PLATFORM_FORBIDDEN`: SATUSEHAT answered 403 (#13). `RETRIES_EXHAUSTED`:
  * the step's last allowed attempt failed transiently (#8, #13).
  */
@@ -82,6 +84,7 @@ export type DeadLetterReason =
   | 'PRACTITIONER_AMBIGUOUS'
   | 'REMOTE_RECORD_AMBIGUOUS'
   | 'REMOTE_RECORD_MISSING'
+  | 'CONDITION_ON_STALE_ENCOUNTER'
   | 'PLATFORM_FORBIDDEN'
   | 'RETRIES_EXHAUSTED';
 

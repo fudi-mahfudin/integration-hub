@@ -289,6 +289,7 @@ Just before a step sends anything, step-time validation checks what it built. An
 | `PRACTITIONER_AMBIGUOUS` | One of those searches found more than one practitioner. |
 | `REMOTE_RECORD_AMBIGUOUS` | More than one record at SATUSEHAT already carries the step's identifier (for create visit, `encounter/{org}` with the `visitId`; for submit prescription and submit dispense, `prescription/{org}` with the `prescriptionId`, which a MedicationDispense reuses; for record diagnosis, `condition/{org}` with the `visitId`), so the hub can't tell which one is the visit's. |
 | `REMOTE_RECORD_MISSING` | The visit's Encounter is gone from SATUSEHAT: update visit's search by `encounter/{org}` finds no record. |
+| `CONDITION_ON_STALE_ENCOUNTER` | Update visit found the visit's Encounter under a new id, but the Condition record diagnosis stored is not on it: it is still on the old Encounter, or SATUSEHAT no longer holds it under `condition/{org}`. Nothing is sent and create visit's `remote` is kept (ADR 0009). A replay completes once the Condition is on the new Encounter at SATUSEHAT; the hub can't move it, so otherwise an operator abandons the case. |
 
 SATUSEHAT's answers can dead-letter a step too:
 
@@ -302,12 +303,12 @@ Each reason has a class, shown as the case's `reasonClass`:
 
 | Class | Reasons |
 |---|---|
-| `replayable` | `MAPPING_MISSING`, `KFA_LEVEL_INVALID`, `RETRIES_EXHAUSTED`, `PLATFORM_FORBIDDEN`, `PATIENT_NOT_FOUND`, `PRACTITIONER_NOT_FOUND`, `PAYLOAD_INVALID`, `REMOTE_RECORD_MISSING`, `REMOTE_RECORD_AMBIGUOUS` |
+| `replayable` | `MAPPING_MISSING`, `KFA_LEVEL_INVALID`, `RETRIES_EXHAUSTED`, `PLATFORM_FORBIDDEN`, `PATIENT_NOT_FOUND`, `PRACTITIONER_NOT_FOUND`, `PAYLOAD_INVALID`, `REMOTE_RECORD_MISSING`, `REMOTE_RECORD_AMBIGUOUS`, `CONDITION_ON_STALE_ENCOUNTER` |
 | `source_data` | `UNSUPPORTED_THERAPEUTIC_SUBSTITUTION`, `SUBSTITUTION_MISMATCH`, `PATIENT_AMBIGUOUS`, `PRACTITIONER_AMBIGUOUS` |
 
 ### Retries
 
-An attempt that fails transiently (a timeout, a network error or reset, any `5xx`, `408`, `429`, or a `401` that one token refresh didn't cure) sends its step to `retry_wait`. A worker claims it again at `availableAt`: after a random wait of up to `min(60s, 1s·2ⁿ⁻¹)` after attempt n, or the answer's `Retry-After` if that is later (capped at 300s; a past or unreadable value is ignored). Each attempt starts over with search-then-create, so a write SATUSEHAT applied but didn't answer is found and adopted, never sent twice. A read (search or KFA lookup) that fails transiently is retried within the attempt, after 100ms and then 400ms, and shows in `readRetries`; a write is never sent twice by one attempt. If update visit's stored Encounter id is stale (its search finds one other Encounter, or its `PUT` answers `404` or `410` and a search finds one), create visit's `remote` is refreshed to the one found and the step retried.
+An attempt that fails transiently (a timeout, a network error or reset, any `5xx`, `408`, `429`, or a `401` that one token refresh didn't cure) sends its step to `retry_wait`. A worker claims it again at `availableAt`: after a random wait of up to `min(60s, 1s·2ⁿ⁻¹)` after attempt n, or the answer's `Retry-After` if that is later (capped at 300s; a past or unreadable value is ignored). Each attempt starts over with search-then-create, so a write SATUSEHAT applied but didn't answer is found and adopted, never sent twice. A read (search or KFA lookup) that fails transiently is retried within the attempt, after 100ms and then 400ms, and shows in `readRetries`; a write is never sent twice by one attempt. If update visit's stored Encounter id is stale (its search finds one other Encounter, or its `PUT` answers `404` or `410` and a search finds one), create visit's `remote` is refreshed to the one found and the step retried, but only if record diagnosis's Condition is on that Encounter too (a second search, by `condition/{org}`); otherwise the step is `CONDITION_ON_STALE_ENCOUNTER`.
 
 ## `GET /v1/dead-letters/summary`
 
