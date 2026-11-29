@@ -22,6 +22,9 @@ type WorldPractitioner = (typeof world.practitioners)[number];
 /** A well-formed NIK no world patient or practitioner has. */
 const UNKNOWN_NIK = '9271069999999999';
 
+/** A well-formed practitioner IHS number no world practitioner has. */
+const UNKNOWN_PRACTITIONER_IHS_NUMBER = '19999999990';
+
 const createVisitSettled = (v: CaseView) => v.steps[0]?.state === 'completed' || v.steps[0]?.state === 'dead_lettered';
 
 describe('person lookup: IHS numbers are found by NIK, else by the fallbacks SATUSEHAT documents', () => {
@@ -195,6 +198,57 @@ describe('person lookup: IHS numbers are found by NIK, else by the fallbacks SAT
       expect(view.steps[1]?.attemptLog[0]?.lookupMethods).toEqual({ requester: 'name_birth_date_gender' });
       expect(view.steps[2]).toMatchObject({ state: 'completed', pins: { pharmacistIhsNumber: pharmacist.ihsNumber } });
       expect(view.steps[2]?.attemptLog[0]?.lookupMethods).toEqual({ pharmacist: 'name_birth_date_gender' });
+    });
+
+    it('by IHS number alone, the visit practitioner is found with a search at SATUSEHAT', async () => {
+      const view = await startVisit({ practitioner: { ihsNumber: worldVisit.physician.ihsNumber } });
+
+      expect(view.steps[0]).toMatchObject({ state: 'completed', pins: { practitionerIhsNumber: worldVisit.physician.ihsNumber } });
+      expect(view.steps[0]?.attemptLog[0]).toMatchObject({
+        lookupMethods: { patient: 'nik', practitioner: 'ihs_number' },
+        lookupSources: { patient: 'remote', practitioner: 'remote' },
+      });
+    });
+
+    it('by IHS number alone, the requester and the pharmacist are found', async () => {
+      const { physician, pharmacist } = worldVisit;
+      const visit = worldVisitStarted();
+      const prescription = worldPrescriptionWritten(visit.visitId, { data: { requester: { ihsNumber: physician.ihsNumber } } });
+      await send(visit);
+      await send(prescription);
+      const res = await send(worldDrugDispensed(prescription, { pharmacist: { ihsNumber: pharmacist.ihsNumber } }));
+
+      const view = await waitForCase(hub.baseUrl, res.headers.get('location'), (v) => v.steps[2]?.state === 'completed' || v.status === 'dead_lettered', {
+        apiKey: WORLD_SOURCE_API_KEY,
+      });
+
+      expect(view.steps[1]).toMatchObject({ state: 'completed', pins: { requesterIhsNumber: physician.ihsNumber } });
+      expect(view.steps[1]?.attemptLog[0]?.lookupMethods).toEqual({ requester: 'ihs_number' });
+      expect(view.steps[2]).toMatchObject({ state: 'completed', pins: { pharmacistIhsNumber: pharmacist.ihsNumber } });
+      expect(view.steps[2]?.attemptLog[0]?.lookupMethods).toEqual({ pharmacist: 'ihs_number' });
+    });
+
+    it('is found by IHS number first, even when the NIK would find someone else', async () => {
+      const { physician, pharmacist } = worldVisit;
+
+      const view = await startVisit({ practitioner: { ihsNumber: physician.ihsNumber, nik: pharmacist.nik } });
+
+      expect(view.steps[0]).toMatchObject({ state: 'completed', pins: { practitionerIhsNumber: physician.ihsNumber } });
+      expect(view.steps[0]?.attemptLog[0]?.lookupMethods).toEqual({ patient: 'nik', practitioner: 'ihs_number' });
+    });
+
+    it('falls back from an IHS number no one has to the NIK', async () => {
+      const view = await startVisit({ practitioner: { ihsNumber: UNKNOWN_PRACTITIONER_IHS_NUMBER, nik: worldVisit.physician.nik } });
+
+      expect(view.steps[0]).toMatchObject({ state: 'completed', pins: { practitionerIhsNumber: worldVisit.physician.ihsNumber } });
+      expect(view.steps[0]?.attemptLog[0]?.lookupMethods).toEqual({ patient: 'nik', practitioner: 'nik' });
+    });
+
+    it('dead-letters with PRACTITIONER_NOT_FOUND when only an IHS number no one has is given', async () => {
+      const view = await startVisit({ practitioner: { ihsNumber: UNKNOWN_PRACTITIONER_IHS_NUMBER } });
+
+      expect(view.steps[0]).toMatchObject({ state: 'dead_lettered', deadLetterReason: 'PRACTITIONER_NOT_FOUND', pins: null });
+      expect(view.steps[0]?.attemptLog).toEqual([expect.objectContaining({ errorCode: 'PRACTITIONER_NOT_FOUND', lookupMethods: { patient: 'nik' } })]);
     });
 
     it('falls back from a NIK no one has to name + birthDate + gender', async () => {

@@ -82,6 +82,13 @@ export interface SatusehatClient {
   findPatientsByNameBirthDateGender(person: NameBirthDateGender): Promise<IhsNumber[]>;
   /** IHS numbers of the practitioners found by NIK. */
   findPractitionersByNik(nik: string): Promise<IhsNumber[]>;
+  /**
+   * IHS numbers of the practitioners found by IHS number
+   * (`Practitioner?identifier=…/nakes-his-number|{ihs}`). SATUSEHAT doesn't
+   * document this search; it matches the identifier on the platform's own
+   * records (#86, #98).
+   */
+  findPractitionersByIhsNumber(ihsNumber: IhsNumber): Promise<IhsNumber[]>;
   /** IHS numbers of the practitioners found by name, birthdate and gender (`Practitioner?name=&birthdate=&gender=`). */
   findPractitionersByNameBirthDateGender(person: NameBirthDateGender): Promise<IhsNumber[]>;
   /** Every Encounter under the visit's business identifier. */
@@ -135,6 +142,7 @@ export interface SatusehatClient {
 const CONDITION_CLINICAL_SYSTEM = 'http://terminology.hl7.org/CodeSystem/condition-clinical';
 const NIK_SYSTEM = 'https://fhir.kemkes.go.id/id/nik';
 const MOTHER_NIK_SYSTEM = 'https://fhir.kemkes.go.id/id/nik-ibu';
+const PRACTITIONER_IHS_SYSTEM = 'https://fhir.kemkes.go.id/id/nakes-his-number';
 
 const storedRecordSchema = z.object({ id: z.string().min(1), meta: z.object({ versionId: z.string().optional() }).optional() });
 const searchBundleSchema = z.object({
@@ -265,6 +273,7 @@ export function createSatusehatClient(deps: {
       }),
     findPatientsByNameBirthDateGender: async (person) => ihsNumbers(await searchRecords('Patient', nameBirthDateGenderQuery(person))),
     findPractitionersByNik: async (nik) => ihsNumbers(await searchRecords('Practitioner', `${NIK_SYSTEM}|${nik}`)),
+    findPractitionersByIhsNumber: async (ihsNumber) => ihsNumbers(await searchRecords('Practitioner', `${PRACTITIONER_IHS_SYSTEM}|${ihsNumber}`)),
     findPractitionersByNameBirthDateGender: async (person) => ihsNumbers(await searchRecords('Practitioner', nameBirthDateGenderQuery(person))),
     findEncounters: async ({ organizationId, visitId }) =>
       (await search('Encounter', `${encounterSystem(organizationId)}|${visitId}`)).map((hit) => {

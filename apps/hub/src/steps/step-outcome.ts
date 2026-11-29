@@ -3,8 +3,12 @@ import type { CreateVisitPins, StepPins, SubmitDispensePins, SubmitPrescriptionP
 import type { IhsCacheKey, LookupSource } from '../ihs-cache/ihs-number-cache.js';
 import type { Violation } from '../validation/validation.js';
 
-/** How a person's IHS number was found (#10, #32): by NIK, or by one of the fallbacks SATUSEHAT documents. */
-export type LookupMethod = 'nik' | 'mother_nik_birth_date' | 'name_birth_date_gender';
+/**
+ * How a person's IHS number was found (#10, #32): by NIK, by one of the
+ * fallbacks SATUSEHAT documents, or, for a practitioner, by the IHS number
+ * the event named, confirmed with a search (#98).
+ */
+export type LookupMethod = 'ihs_number' | 'nik' | 'mother_nik_birth_date' | 'name_birth_date_gender';
 
 /**
  * What one attempt used and saw, for its row in the attempt log (#8, #10).

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { AcceptedEvent } from '../cases/record-event.js';
 import { EVENT_TYPES, type EventType, type PrescriptionId, type PrescriptionItemId, type VisitId } from '../cases/case-model.js';
 import type { Brand } from '../brand.js';
+import type { IhsNumber } from '../satusehat/client.js';
 import { Problem, type FieldError } from '../http/problem.js';
 import type { RequestBody } from './fingerprint.js';
 import { DATE_FLOOR, DATE_FLOOR_DAY, isCalendarDate, parseSourceTime } from './source-time.js';
@@ -10,6 +11,9 @@ import { DATE_FLOOR, DATE_FLOOR_DAY, isCalendarDate, parseSourceTime } from './s
 type FieldCode = 'REQUIRED' | 'INVALID_FORMAT' | 'TIME_OFFSET_MISSING' | 'DATE_BEFORE_FLOOR' | 'BATCH_INCOMPLETE' | 'INVALID_SUBSTITUTION_REASON';
 
 const NIK = /^\d{16}$/;
+
+/** A practitioner's IHS number: 11 digits starting with 1, or `N` + 8 digits, the shapes log redaction scrubs (#98). */
+const PRACTITIONER_IHS_NUMBER = /^(?:1\d{10}|N\d{8})$/;
 
 /** Builds a custom issue carrying one of our field codes in `params.code`. */
 function issue(code: FieldCode, message: string): z.core.$ZodRawIssue {
@@ -39,6 +43,11 @@ export type Nik = Brand<string, 'Nik'>;
 // Branded once its 16 digits are checked.
 const nik = z.string().regex(NIK, 'must be 16 digits').transform((value) => value as Nik);
 const birthDate = z.string().refine(isCalendarDate, 'must be a calendar date written YYYY-MM-DD');
+// Branded once its shape is checked.
+const practitionerIhsNumber = z
+  .string()
+  .regex(PRACTITIONER_IHS_NUMBER, 'must be 11 digits starting with 1, or N followed by 8 digits')
+  .transform((value) => value as IhsNumber);
 const gender = z.enum(['male', 'female'], 'must be "male" or "female"');
 
 /** Present fields only; their own formats are checked (and reported) separately. */
@@ -66,13 +75,19 @@ const patient = z
     { when: () => true },
   );
 
-/** A practitioner: `{ nik }` or `{ name, birthDate, gender }` (#6). */
+/** A practitioner: `{ ihsNumber }`, `{ nik }` or `{ name, birthDate, gender }` (#6, #98). */
 const practitioner = z
-  .object({ nik: nik.optional(), name: text(200).optional(), birthDate: birthDate.optional(), gender: gender.optional() })
+  .object({
+    ihsNumber: practitionerIhsNumber.optional(),
+    nik: nik.optional(),
+    name: text(200).optional(),
+    birthDate: birthDate.optional(),
+    gender: gender.optional(),
+  })
   .superRefine(
     (p, ctx) => {
-      if (!has(p.nik) && !(has(p.name) && has(p.birthDate) && has(p.gender))) {
-        ctx.addIssue(issue('REQUIRED', 'needs nik, or name + birthDate + gender'));
+      if (!has(p.ihsNumber) && !has(p.nik) && !(has(p.name) && has(p.birthDate) && has(p.gender))) {
+        ctx.addIssue(issue('REQUIRED', 'needs ihsNumber, or nik, or name + birthDate + gender'));
       }
     },
     { when: () => true },
@@ -323,8 +338,8 @@ function valueAt(input: unknown, path: readonly PropertyKey[]): unknown {
   return value;
 }
 
-/** How the source identifies a practitioner, requester or pharmacist: by NIK, or by name + birthDate + gender (#6). */
-export interface PractitionerFacts {
+/** How the source identifies a person: by NIK, or by name + birthDate + gender (#6). */
+interface PersonFacts {
   nik?: Nik | undefined;
   name?: string | undefined;
   /** A calendar date `YYYY-MM-DD`. */
@@ -332,8 +347,16 @@ export interface PractitionerFacts {
   gender?: 'male' | 'female' | undefined;
 }
 
+/**
+ * How the source identifies a practitioner, requester or pharmacist: by IHS
+ * number (#98), by NIK, or by name + birthDate + gender (#6).
+ */
+export interface PractitionerFacts extends PersonFacts {
+  ihsNumber?: IhsNumber | undefined;
+}
+
 /** How the source identifies a patient: by NIK, mother's NIK + birthDate, or name + birthDate + gender (#6). */
-export interface PatientFacts extends PractitionerFacts {
+export interface PatientFacts extends PersonFacts {
   motherNik?: Nik | undefined;
 }
 

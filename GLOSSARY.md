@@ -71,7 +71,7 @@ One rule a step's payload breaks, found by step-time validation: a rule code, th
 _Avoid_: Error (ambiguous with failures), issue (that is an OperationOutcome's)
 
 **Lookup method**:
-How a person's IHS number was found for an attempt: by NIK, or one of the documented fallbacks. It is recorded in the attempt log.
+How a person's IHS number was found for an attempt: by NIK, by one of the documented fallbacks, or, for a practitioner, by the IHS number the event named, confirmed by a search that finds exactly one record. It is recorded in the attempt log.
 _Avoid_: Match type, strategy
 
 **IHS-number cache**:

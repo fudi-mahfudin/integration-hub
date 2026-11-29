@@ -138,6 +138,20 @@ describe('IHS-number cache: IHS numbers found by exact NIK lookup are cached (#4
     }
   });
 
+  it('a practitioner named by IHS number is searched for again on every visit, without asking the cache', async () => {
+    const pr = practitioner(19);
+    const cacheBefore = await cacheRequests('ihs_practitioner');
+
+    await startVisit({ practitioner: { ihsNumber: pr.ihsNumber } });
+    const searchesBefore = await searchesFor(mock, 'Practitioner');
+    const second = await startVisit({ practitioner: { ihsNumber: pr.ihsNumber } });
+
+    expect(second.steps[0]).toMatchObject({ state: 'completed', pins: { practitionerIhsNumber: pr.ihsNumber } });
+    expect(second.steps[0]?.attemptLog[0]).toMatchObject({ lookupMethods: { practitioner: 'ihs_number' }, lookupSources: { practitioner: 'remote' } });
+    expect(await searchesFor(mock, 'Practitioner')).toBe(searchesBefore + 1);
+    expect(await cacheRequests('ihs_practitioner')).toEqual(cacheBefore);
+  });
+
   it('a NIK no one has is searched for again on every visit: not found is never cached', async () => {
     await startVisit({ practitioner: { nik: UNKNOWN_NIK } });
     const before = await searchesFor(mock, 'Practitioner');

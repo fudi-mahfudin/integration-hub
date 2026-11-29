@@ -57,7 +57,7 @@ Unknown fields are ignored.
 | Field | Rules |
 |---|---|
 | `patient` | `{ nik?, motherNik?, name?, birthDate?, gender?, mrn }`. Must carry one of: `nik`; `motherNik` + `birthDate`; `name` + `birthDate` + `gender`. `mrn` (the hospital's medical record number, 1-64 characters) is always required. |
-| `practitioner` | `{ nik }` or `{ name, birthDate, gender }`. |
+| `practitioner` | `{ ihsNumber }`, `{ nik }` or `{ name, birthDate, gender }`. `ihsNumber` is a practitioner IHS number: 11 digits starting with `1`, or `N` + 8 digits. When more than one is given, the hub searches the IHS number first, then the NIK, then name + birthDate + gender, and takes the first search that finds exactly one practitioner. It never uses an IHS number without that search. |
 | `encounterClass` | `AMB`, `IMP` or `EMER`. |
 | `locationCode` | The hospital's local location code, 1-64 characters. |
 | `startedAt` | A time (see [Times](#times)), not before the date floor. |
@@ -70,7 +70,7 @@ Unknown fields are ignored.
 |---|---|
 | `prescriptionId` | The source's prescription number, 1-64 characters. It becomes the `prescription/{org}` identifier. |
 | `authoredAt` | A time (see [Times](#times)), not before the date floor. |
-| `requester` | The prescribing practitioner: `{ nik }` or `{ name, birthDate, gender }`, as for `visit.started`. |
+| `requester` | The prescribing practitioner: `{ ihsNumber }`, `{ nik }` or `{ name, birthDate, gender }`, as for `visit.started`. |
 | `items` | Exactly one item (see below). Any other count, including none, is [`422 UNSUPPORTED_MULTI_ITEM`](#unsupported_multi_item), checked once the schema passes. |
 
 Each item is `{ itemId, drugCode, quantity, dosage }`:
@@ -92,7 +92,7 @@ A case supports one prescription with one drug item (ADR 0004). A second `prescr
 | `drugCode` | The hospital's **local** code of the product actually handed over, 1-64 characters. The hub maps it to a KFA code, which must be an actual product (93). |
 | `quantity` | How much was handed over, a number greater than 0, counted in the dispensed KFA product's dose form. |
 | `preparedAt`, `handedOverAt` | Times (see [Times](#times)), not before the date floor. |
-| `pharmacist` | The dispensing pharmacist: `{ nik }` or `{ name, birthDate, gender }`, as for `visit.started`. |
+| `pharmacist` | The dispensing pharmacist: `{ ihsNumber }`, `{ nik }` or `{ name, birthDate, gender }`, as for `visit.started`. |
 | `batch` | Optional: `{ lot, expiry }`, both or neither (`BATCH_INCOMPLETE`); for neither, leave `batch` out, since an empty `batch` is incomplete too. `lot` is 1-64 characters; `expiry` is a calendar date `YYYY-MM-DD`, sent on as written and not before `2014-06-03`. |
 | `substitution` | Optional: `{ reasonCode }` when the source dispensed a substitute. `reasonCode` is one of `OS` (out of stock), `FP` (formulary policy), `DRUG_INTERACTION`, `PATIENT_CHOICE`, `PRESCRIPTION_ERROR`; anything else is `INVALID_SUBSTITUTION_REASON`. |
 
@@ -261,7 +261,7 @@ Case status: `waiting`, `active`, `dead_lettered`, `completed`, `abandoned`. Ste
 | `attemptLog[].outcome` | `completed`; `dead_lettered`; `failed` (it failed transiently: the step waits in `retry_wait`, or, if this was its last allowed attempt, is dead-lettered with `errorCode` `RETRIES_EXHAUSTED`); `attempt_budget_exceeded` (it had less time left than one call may take, so it stopped; transient, like `failed`); `lease_expired` (its lease ran out before it stored an outcome, and another attempt took the step over; it ended when the lease ran out, and an outcome it reaches later is thrown away); `worker_shutdown` (the worker carrying it out was shutting down and cut it short at its drain deadline; the step waits in `retry_wait` with `availableAt` the attempt's end, so another worker takes it at once. It counts as an attempt but never exhausts the attempt cap, and a write it sent may have been applied: the next attempt finds it by search-then-create); `discarded` (no longer written: shown only on attempts logged before `lease_expired` existed, whose late outcome was thrown away). |
 | `attemptLog[].errorCode` | The dead-letter reason the attempt reached (`RETRIES_EXHAUSTED` on a transient last attempt); otherwise `null`. |
 | `attemptLog[].httpStatus` | The status of the last SATUSEHAT response the attempt read; `null` if it sent nothing. |
-| `attemptLog[].valuesUsed`, `lookupMethods` | What the attempt had resolved, as far as it got (the values its step pins), and how each person was found: `nik`, `mother_nik_birth_date` or `name_birth_date_gender`. A person the attempt did not find has no entry. IHS numbers are looked up on every attempt, never pinned across cases. |
+| `attemptLog[].valuesUsed`, `lookupMethods` | What the attempt had resolved, as far as it got (the values its step pins), and how each person was found: `ihs_number` (a practitioner only), `nik`, `mother_nik_birth_date` or `name_birth_date_gender`. A person the attempt did not find has no entry. IHS numbers are looked up on every attempt, never pinned across cases. |
 | `attemptLog[].lookupSources` | Where each IHS number the attempt found came from: `cache` (the IHS-number cache in Redis, which only holds practitioners' numbers found by exact NIK) or `remote` (a search at SATUSEHAT). A patient is always `remote`, and a replayed step always searches. Attempts logged before the patient cache was removed may show a patient `cache`. `{}` for attempts logged before the cache existed. |
 | `attemptLog[].httpStatus` for KFA | A KFA v2 lookup that still answers a 5xx or times out on its third try ends the attempt as `failed`: transient, never a dead letter. |
 | `attemptLog[].violations` | Every violation step-time validation found, in rule order, each with `code`, `path` (a FHIR path, or `null`) and `message`. The dead-letter reason is the first one. |
@@ -285,7 +285,7 @@ Just before a step sends anything, step-time validation checks what it built. An
 |---|---|
 | `PATIENT_NOT_FOUND` | No search the visit's `patient` supplies data for found anyone. The hub tries them in the order SATUSEHAT documents: `nik`; then `motherNik`, keeping only the children born on `birthDate`; then `name` + `birthDate` + `gender`. A search that finds no one moves on to the next. The hub never creates a Patient. |
 | `PATIENT_AMBIGUOUS` | One of those searches found more than one patient, for example twins found by their mother's NIK and birth date. The hub stops there: a later, weaker search never decides between them. |
-| `PRACTITIONER_NOT_FOUND` | Neither `nik` nor `name` + `birthDate` + `gender` found anyone for the visit's `practitioner`, the prescription's `requester` or the dispense's `pharmacist`. |
+| `PRACTITIONER_NOT_FOUND` | None of `ihsNumber`, `nik` or `name` + `birthDate` + `gender` found anyone for the visit's `practitioner`, the prescription's `requester` or the dispense's `pharmacist`. |
 | `PRACTITIONER_AMBIGUOUS` | One of those searches found more than one practitioner. |
 | `REMOTE_RECORD_AMBIGUOUS` | More than one record at SATUSEHAT already carries the step's identifier (for create visit, `encounter/{org}` with the `visitId`; for submit prescription and submit dispense, `prescription/{org}` with the `prescriptionId`, which a MedicationDispense reuses; for record diagnosis, `condition/{org}` with the `visitId`), so the hub can't tell which one is the visit's. |
 | `REMOTE_RECORD_MISSING` | The visit's Encounter is gone from SATUSEHAT: update visit's search by `encounter/{org}` finds no record. |
