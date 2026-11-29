@@ -27,7 +27,7 @@ export interface PartlyMigratedDatabase extends FreshDatabase {
  */
 export async function createFreshDatabase(): Promise<FreshDatabase> {
   const database = await createEmptyDatabase();
-  await migrateDatabase({ ...loadConfig(process.env), databaseUrl: database.url });
+  await migrateToLatest(database.url);
   return database;
 }
 
@@ -43,6 +43,8 @@ export async function createDatabaseMigratedTo(lastMigration: string): Promise<P
   const applied = Object.fromEntries(Object.entries(migrations).slice(0, last + 1));
 
   const database = await createEmptyDatabase();
+  // Not the composition root's migrateDatabase: production only ever migrates to the latest.
+  // As there, a dropped connection fails the query in progress, which fails this setup.
   const db = createDatabase(database.url, () => {});
   try {
     const { error } = await new Migrator({ db, provider: { getMigrations: async () => applied } }).migrateToLatest();
@@ -50,15 +52,18 @@ export async function createDatabaseMigratedTo(lastMigration: string): Promise<P
   } finally {
     await db.destroy();
   }
-  return {
-    ...database,
-    migrateToLatest: async () => {
-      await migrateDatabase({ ...loadConfig(process.env), databaseUrl: database.url });
-    },
-  };
+  return { ...database, migrateToLatest: () => migrateToLatest(database.url) };
 }
 
-async function createEmptyDatabase(): Promise<FreshDatabase> {
+/** Applies every pending migration to the database at `databaseUrl`, through the one-shot `migrate` command's path. */
+async function migrateToLatest(databaseUrl: string): Promise<void> {
+  await migrateDatabase({ ...loadConfig(process.env), databaseUrl });
+}
+
+/** A throwaway database with no schema yet. */
+type EmptyDatabase = FreshDatabase;
+
+async function createEmptyDatabase(): Promise<EmptyDatabase> {
   const base = loadConfig(process.env);
   const name = `hub_t_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
   await admin(base.databaseUrl, `create database ${name}`);

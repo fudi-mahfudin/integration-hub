@@ -7,10 +7,21 @@ import { world, worldDrugDispensed, worldPrescriptionWritten, worldVisit, worldV
  * diagnosis existed. `blocked` is update visit with its `visit.finished` in,
  * waiting behind a dispense not yet received; `abandoned` is a case an
  * operator abandoned while it waited for its `visit.finished`.
+ * `blocked_behind_dead_letter` is update visit blocked behind a submit
+ * dispense that was dead-lettered, so the case is dead-lettered at step 3.
  */
-export type UpdateVisitStateAt0013 = 'awaiting_event' | 'blocked' | 'ready' | 'in_flight' | 'retry_wait' | 'dead_lettered' | 'completed' | 'abandoned';
+export type UpdateVisitStateAt0013 =
+  | 'awaiting_event'
+  | 'blocked'
+  | 'blocked_behind_dead_letter'
+  | 'ready'
+  | 'in_flight'
+  | 'retry_wait'
+  | 'dead_lettered'
+  | 'completed'
+  | 'abandoned';
 
-/** A case seeded at 0013: its id and visit id, and what its update visit had logged. */
+/** A case seeded at 0013: its id and its visit id. */
 export interface PreDiagnosisCase {
   caseId: string;
   visitId: string;
@@ -18,6 +29,9 @@ export interface PreDiagnosisCase {
 
 /** The reason a seeded dead-lettered update visit was dead-lettered for, before and after its replay. */
 export const SEEDED_DEAD_LETTER_REASON = 'REMOTE_RECORD_MISSING';
+
+/** The reason the submit dispense of a `blocked_behind_dead_letter` case was dead-lettered for. */
+export const SEEDED_DISPENSE_DEAD_LETTER_REASON = 'MAPPING_MISSING';
 
 const createVisitPins = {
   patientIhsNumber: worldVisit.patient.ihsNumber,
@@ -28,7 +42,7 @@ const createVisitPins = {
 /**
  * Seeds one world-source case into a database at migration 0013, as the hub
  * of that schema left it: four steps, create visit and submit prescription
- * completed, submit dispense completed unless update visit is `blocked`, and
+ * completed, submit dispense completed unless update visit is blocked, and
  * update visit in `updateVisit`, with the attempts and replay it would have
  * logged. Written with plain SQL: the hub that wrote this schema is gone,
  * and today's hub refuses to run on it (#43). Its `visit.finished`, recorded
@@ -56,12 +70,15 @@ async function seed(client: pg.Client, updateVisit: UpdateVisitStateAt0013): Pro
   const dispense = worldDrugDispensed(prescription);
   const { diagnosis: _sentToday, ...dataWithoutDiagnosis } = worldVisitFinished(visit).data;
   const finished = { ...worldVisitFinished(visit), data: dataWithoutDiagnosis };
-  const dispensed = updateVisit !== 'blocked';
+  const dispenseReceived = updateVisit !== 'blocked';
+  const dispenseDeadLettered = updateVisit === 'blocked_behind_dead_letter';
+  const dispensed = dispenseReceived && !dispenseDeadLettered;
   const hadFinished = updateVisit !== 'awaiting_event' && updateVisit !== 'abandoned';
 
   const status = {
     awaiting_event: 'waiting',
     blocked: 'waiting',
+    blocked_behind_dead_letter: 'dead_lettered',
     ready: 'active',
     in_flight: 'active',
     retry_wait: 'active',
@@ -84,7 +101,7 @@ async function seed(client: pg.Client, updateVisit: UpdateVisitStateAt0013): Pro
   const events: { envelope: { type: string; occurredAt: string }; prescriptionId?: string; itemId?: string; visitTime?: string }[] = [
     { envelope: visit, visitTime: visit.data.startedAt },
     { envelope: prescription, prescriptionId: prescription.data.prescriptionId, itemId: 'ITEM-1' },
-    ...(dispensed ? [{ envelope: dispense, prescriptionId: prescription.data.prescriptionId, itemId: 'ITEM-1' }] : []),
+    ...(dispenseReceived ? [{ envelope: dispense, prescriptionId: prescription.data.prescriptionId, itemId: 'ITEM-1' }] : []),
     ...(hadFinished ? [{ envelope: finished }] : []),
   ];
   for (const [i, e] of events.entries()) {
@@ -96,6 +113,8 @@ async function seed(client: pg.Client, updateVisit: UpdateVisitStateAt0013): Pro
   }
 
   const encounterId = randomUUID();
+  const medicationRequestId = randomUUID();
+  const medicationDispenseId = randomUUID();
   const kfaPins = { kfaCode: '92000001', kfaLevel: 92, parent92: null, activeIngredients: [] };
   await insertStep(client, caseId, 1, 'create_visit', 'visit.started', 'completed', {
     attempts: 1,
@@ -104,7 +123,7 @@ async function seed(client: pg.Client, updateVisit: UpdateVisitStateAt0013): Pro
   });
   await insertStep(client, caseId, 2, 'submit_prescription', 'prescription.written', 'completed', {
     attempts: 1,
-    remote: ['MedicationRequest', randomUUID(), '1'],
+    remote: ['MedicationRequest', medicationRequestId, '1'],
     pins: { ...kfaPins, requesterIhsNumber: worldVisit.physician.ihsNumber },
   });
   await insertStep(
@@ -113,16 +132,19 @@ async function seed(client: pg.Client, updateVisit: UpdateVisitStateAt0013): Pro
     3,
     'submit_dispense',
     'drug.dispensed',
-    dispensed ? 'completed' : 'awaiting_event',
+    dispensed ? 'completed' : dispenseDeadLettered ? 'dead_lettered' : 'awaiting_event',
     dispensed
       ? {
           attempts: 1,
-          remote: ['MedicationDispense', randomUUID(), '1'],
+          remote: ['MedicationDispense', medicationDispenseId, '1'],
           pins: { ...kfaPins, kfaCode: '93000001', kfaLevel: 93, parent92: '92000001', pharmacistIhsNumber: worldVisit.pharmacist.ihsNumber },
         }
-      : {},
+      : dispenseDeadLettered
+        ? { attempts: 1, deadLetterReason: SEEDED_DISPENSE_DEAD_LETTER_REASON }
+        : {},
   );
   for (const seq of dispensed ? [1, 2, 3] : [1, 2]) await insertAttempt(client, caseId, seq, 1, 'completed', { httpStatus: 201 });
+  if (dispenseDeadLettered) await insertAttempt(client, caseId, 3, 1, 'dead_lettered', { httpStatus: null, errorCode: SEEDED_DISPENSE_DEAD_LETTER_REASON });
 
   switch (updateVisit) {
     case 'awaiting_event':
@@ -130,12 +152,23 @@ async function seed(client: pg.Client, updateVisit: UpdateVisitStateAt0013): Pro
     case 'ready':
       await insertStep(client, caseId, 4, 'update_visit', 'visit.finished', updateVisit, {});
       break;
+    case 'blocked_behind_dead_letter':
+      await insertStep(client, caseId, 4, 'update_visit', 'visit.finished', 'blocked', {});
+      break;
     case 'abandoned':
       await insertStep(client, caseId, 4, 'update_visit', 'visit.finished', 'abandoned', {});
+      // As abandonCase records them: what the completed steps left at SATUSEHAT.
       await client.query(
         `insert into abandonment (case_id, note, abandoned_at, previous_status, waiting_for, remote_records_left)
-         values ($1, 'the visit was never finished', now(), 'waiting', 'visit.finished', '[]')`,
-        [caseId],
+         values ($1, 'the visit was never finished', now(), 'waiting', 'visit.finished', $2)`,
+        [
+          caseId,
+          JSON.stringify([
+            { step: 'create_visit', type: 'Encounter', id: encounterId, version: '1' },
+            { step: 'submit_prescription', type: 'MedicationRequest', id: medicationRequestId, version: '1' },
+            { step: 'submit_dispense', type: 'MedicationDispense', id: medicationDispenseId, version: '1' },
+          ]),
+        ],
       );
       break;
     case 'in_flight':
@@ -205,7 +238,7 @@ async function insertAttempt(
   seq: number,
   attempt: number,
   outcome: string,
-  facts: { httpStatus: number; errorCode?: string },
+  facts: { httpStatus: number | null; errorCode?: string },
 ): Promise<void> {
   await client.query(
     `insert into attempt (case_id, seq, attempt, started_at, ended_at, outcome, error_code, http_status, values_used, lookup_methods, violations)

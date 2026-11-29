@@ -6,7 +6,7 @@ import { bootWorker, type BootedWorker } from './support/boot-worker.js';
 import { adminRequest, getCase, waitForCase, caseViewSchema, type CaseView } from './support/events.js';
 import { createDatabaseMigratedTo, type PartlyMigratedDatabase } from './support/fresh-database.js';
 import { expectAtMostOneStepInMotion } from './support/invariants.js';
-import { SEEDED_DEAD_LETTER_REASON, seedCaseAt0013, type PreDiagnosisCase, type UpdateVisitStateAt0013 } from './support/pre-diagnosis-cases.js';
+import { SEEDED_DEAD_LETTER_REASON, SEEDED_DISPENSE_DEAD_LETTER_REASON, seedCaseAt0013, type PreDiagnosisCase, type UpdateVisitStateAt0013 } from './support/pre-diagnosis-cases.js';
 import { bootMock, WORLD_SOURCE_API_KEY, worldEnv, type BootedMock } from './support/satusehat.js';
 
 const STEP_NAMES = ['create_visit', 'submit_prescription', 'submit_dispense', 'record_diagnosis', 'update_visit'];
@@ -16,7 +16,7 @@ describe('migration 0014 on a database with cases in it: record diagnosis joins 
   let database: PartlyMigratedDatabase;
   let hub: BootedHub;
   const seeded = new Map<UpdateVisitStateAt0013, PreDiagnosisCase>();
-  const states: UpdateVisitStateAt0013[] = ['awaiting_event', 'blocked', 'ready', 'in_flight', 'retry_wait', 'dead_lettered', 'completed', 'abandoned'];
+  const states: UpdateVisitStateAt0013[] = ['awaiting_event', 'blocked', 'blocked_behind_dead_letter', 'ready', 'in_flight', 'retry_wait', 'dead_lettered', 'completed', 'abandoned'];
 
   beforeAll(async () => {
     mock = await bootMock();
@@ -74,6 +74,20 @@ describe('migration 0014 on a database with cases in it: record diagnosis joins 
 
     expect(view).toMatchObject({ status: 'waiting', waitingFor: 'drug.dispensed', currentStep: 'submit_dispense' });
     expect(view.steps.map((s) => s.state)).toEqual(['completed', 'completed', 'awaiting_event', 'blocked', 'blocked']);
+    expect(await listRowOf('blocked')).toMatchObject({ status: 'waiting', currentStep: 'submit_dispense' });
+  });
+
+  it('a case dead-lettered at an earlier step stays dead-lettered there, both steps blocked behind it', async () => {
+    const view = await viewOf('blocked_behind_dead_letter');
+
+    expect(view).toMatchObject({ status: 'dead_lettered', currentStep: 'submit_dispense', deadLetterReason: SEEDED_DISPENSE_DEAD_LETTER_REASON });
+    expect(view.deadLetteredSince).not.toBeNull();
+    expect(view.steps.map((s) => s.state)).toEqual(['completed', 'completed', 'dead_lettered', 'blocked', 'blocked']);
+    expect(await listRowOf('blocked_behind_dead_letter')).toMatchObject({
+      status: 'dead_lettered',
+      currentStep: 'submit_dispense',
+      deadLetterReason: SEEDED_DISPENSE_DEAD_LETTER_REASON,
+    });
   });
 
   it.each(['ready', 'in_flight', 'retry_wait'] as const)('an update visit that was %s is blocked behind a ready record diagnosis, the case still active', async (state) => {
@@ -121,6 +135,7 @@ describe('migration 0014 on a database with cases in it: record diagnosis joins 
 
     expect(view).toMatchObject({ status: 'abandoned', abandonment: { previousStatus: 'waiting', waitingFor: 'visit.finished' } });
     expect(view.steps.map((s) => s.state)).toEqual(['completed', 'completed', 'completed', 'abandoned', 'abandoned']);
+    expect(await listRowOf('abandoned')).toMatchObject({ status: 'abandoned' });
   });
 
   it('moves update visit’s attempts and replays to step 5 unchanged', async () => {
