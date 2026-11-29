@@ -94,6 +94,10 @@ _Avoid_: KFA cache (a cache may lose a value; KFA details are kept), KFA mapping
 The HL7 `v3-orderableDrugForm` code (`TAB`, `CAP`) that SATUSEHAT counts a prescription's and a dispense's quantities in. A product's KFA dose form (`BS066` Tablet) stays in `Medication.form`. The hub derives the drug form from the dose form by a fixed table of the pairs SATUSEHAT's own examples show (#84); a dose form outside it has no drug form.
 _Avoid_: Quantity unit as a KFA dose form (SATUSEHAT rejects it, rules 10348, 10349, 10050)
 
+**Non-compound medication**:
+A contained Medication that is one KFA product as made, not prepared from ingredients by the pharmacy. SATUSEHAT requires every contained Medication to say its type by the `MedicationType` extension (rule 10031); every hub prescription item is non-compound (`NC`).
+_Avoid_: Non-racikan in code (the Indonesian term the guides use), generic (that is about brand, not compounding)
+
 **Attempt log**:
 A step's append-only record of its attempts (the database rejects updates and deletes; migration 0014 alone renumbered update visit's attempts from step 4 to 5, ADR 0009): when each started and ended, its outcome, error code and HTTP status, the values it used, how each person was found, and every validation violation.
 _Avoid_: Submission log (that is the mock SATUSEHAT's record of requests), history, audit log

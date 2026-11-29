@@ -3,7 +3,7 @@
 // rule on one side shows up as a disagreement instead of passing on both.
 import type { RejectionCode, Violation } from '../templates/operation-outcome.js';
 import type { WorldKfaIngredient, WorldKfaProduct } from '../world/world.js';
-import { drugFormOf, isNonCompound, ORDERABLE_DRUG_FORM_SYSTEM } from './medication-coding.js';
+import { drugFormQuantityProblem, medicationTypeProblem } from './medication-coding.js';
 
 /** `YYYY-MM-DDThh:mm:ss+00:00`, the only time format the rule dictionary allows. */
 const UTC_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\+00:00$/;
@@ -40,7 +40,7 @@ export interface MedicationDispenseContext {
  * plain expiry date on or after the floor, exactly one `prescription/{org}`
  * and one `prescription-item/{org}` identifier of the client's organization,
  * a non-compound contained Medication (rule 10031), a positive quantity
- * counted under v3-orderableDrugForm in the dispensed product's dose form
+ * counted under v3-orderableDrugForm in the drug form of the dispensed product's dose form
  * (rule 10050), an
  * Encounter and an authorizing MedicationRequest the mock holds
  * (`REFERENCE_NOT_FOUND`), and the KFA rules: an actual product (93) from its
@@ -188,9 +188,8 @@ function checkMedication(body: Json, context: MedicationDispenseContext, fail: F
       ? contained.find((c) => c.resourceType === 'Medication' && c.id === reference.slice(1))
       : undefined;
   if (!medication) return void fail('medication', `must reference a contained Medication ("#{id}"), got ${describe(body.medicationReference)}`);
-  if (!isNonCompound(medication)) {
-    fail('contained.Medication.extension', `needs the MedicationType extension with code "NC" (non-compound), got ${describe(medication.extension)}`);
-  }
+  const typeProblem = medicationTypeProblem(medication);
+  if (typeProblem) fail('contained.Medication.extension', typeProblem);
   checkBatch(medication.batch, fail);
   const codings = isObject(medication.code) && Array.isArray(medication.code.coding) ? medication.code.coding.filter(isObject) : [];
   const kfa = codings.find((c) => c.system === KFA_SYSTEM && nonEmptyString(c.code));
@@ -225,13 +224,9 @@ function checkQuantity(value: unknown, doseFormCode: string | undefined, fail: F
     fail('quantity', `needs a positive value, got ${describe(quantity.value)}`);
   } else if (!nonEmptyString(quantity.unit)) {
     fail('quantity', `needs a unit, got ${describe(quantity.unit)}`);
-  } else if (quantity.system !== ORDERABLE_DRUG_FORM_SYSTEM) {
-    fail('quantity', `must be counted under ${ORDERABLE_DRUG_FORM_SYSTEM}, got system ${describe(quantity.system)}`);
-  } else if (doseFormCode !== undefined) {
-    const drugForm = drugFormOf(doseFormCode);
-    if (quantity.code !== drugForm) {
-      fail('quantity', `must be counted in the product's dose form "${doseFormCode}" (${drugForm ?? 'no known drug form'}), got ${describe(quantity.code)}`);
-    }
+  } else {
+    const problem = drugFormQuantityProblem(quantity, doseFormCode);
+    if (problem) fail('quantity', problem);
   }
 }
 

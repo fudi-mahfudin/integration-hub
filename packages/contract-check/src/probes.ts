@@ -159,7 +159,8 @@ function prescriptionIdentifiers(ctx: ProbeContext) {
   ];
 }
 
-const doseUnit = (kfa: Learned['kfa']) => ({ unit: kfa.drugForm, system: ORDERABLE_DRUG_FORM_SYSTEM, code: kfa.drugForm });
+/** The unit a probe's drug quantities are counted in: the KFA product's drug form (#84). */
+const drugFormUnit = (kfa: Learned['kfa']) => ({ unit: kfa.drugForm, system: ORDERABLE_DRUG_FORM_SYSTEM, code: kfa.drugForm });
 
 /** Every learned value `keys` names, or `undefined` when one is missing. */
 function needs<K extends keyof Learned>(ctx: ProbeContext, ...keys: K[]): Pick<Learned, K> | undefined {
@@ -325,7 +326,7 @@ export const PROBES: readonly Probe[] = [
     request: (ctx) => {
       const need = needs(ctx, 'kfa', 'patient', 'practitioner', 'encounterId');
       if (!need) return undefined;
-      const unit = doseUnit(need.kfa);
+      const unit = drugFormUnit(need.kfa);
       return fhirSend(ctx, 'POST', 'MedicationRequest', {
         resourceType: 'MedicationRequest',
         contained: [containedMedication(ctx, need.kfa, false)],
@@ -392,7 +393,7 @@ export const PROBES: readonly Probe[] = [
         context: { reference: `Encounter/${need.encounterId}` },
         performer: [{ actor: pharmacist }],
         authorizingPrescription: [{ reference: `MedicationRequest/${need.medicationRequestId}` }],
-        quantity: { value: 10, ...doseUnit(need.kfa) },
+        quantity: { value: 10, ...drugFormUnit(need.kfa) },
         whenPrepared: platformTime(ctx.now, 10),
         whenHandedOver: platformTime(ctx.now, 5),
         substitution: { wasSubstituted: false },
