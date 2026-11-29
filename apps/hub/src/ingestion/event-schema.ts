@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { AcceptedEvent } from '../cases/record-event.js';
 import { EVENT_TYPES, type EventType, type PrescriptionId, type PrescriptionItemId, type VisitId } from '../cases/case-model.js';
 import type { Brand } from '../brand.js';
+import { PRACTITIONER_IHS_NUMBER_SHAPE } from '../observability/redaction.js';
 import type { IhsNumber } from '../satusehat/client.js';
 import { Problem, type FieldError } from '../http/problem.js';
 import type { RequestBody } from './fingerprint.js';
@@ -12,8 +13,8 @@ type FieldCode = 'REQUIRED' | 'INVALID_FORMAT' | 'TIME_OFFSET_MISSING' | 'DATE_B
 
 const NIK = /^\d{16}$/;
 
-/** A practitioner's IHS number: 11 digits starting with 1, or `N` + 8 digits, the shapes log redaction scrubs (#98). */
-const PRACTITIONER_IHS_NUMBER = /^(?:1\d{10}|N\d{8})$/;
+/** A practitioner's IHS number, in exactly the shapes log redaction scrubs (#98). */
+const PRACTITIONER_IHS_NUMBER = new RegExp(`^(?:${PRACTITIONER_IHS_NUMBER_SHAPE})$`);
 
 /** Builds a custom issue carrying one of our field codes in `params.code`. */
 function issue(code: FieldCode, message: string): z.core.$ZodRawIssue {

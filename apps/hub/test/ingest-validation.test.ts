@@ -132,7 +132,7 @@ describe('ingest: visit.started schema', () => {
   });
 
   it.each([
-    ['11 digits starting with 1', '10001915884'],
+    ['11 digits starting with 1', '10000000099'],
     ['N + 8 digits', 'N10000001'],
   ])('a practitioner may be identified by an ihsNumber of %s alone', async (_, ihsNumber) => {
     const res = await postEvent(hub.baseUrl, { body: visitStarted({ data: { practitioner: { ihsNumber } } }) });

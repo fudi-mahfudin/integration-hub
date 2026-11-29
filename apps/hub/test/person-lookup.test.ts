@@ -251,6 +251,23 @@ describe('person lookup: IHS numbers are found by NIK, else by the fallbacks SAT
       expect(view.steps[0]?.attemptLog).toEqual([expect.objectContaining({ errorCode: 'PRACTITIONER_NOT_FOUND', lookupMethods: { patient: 'nik' } })]);
     });
 
+    it('dead-letters with PRACTITIONER_AMBIGUOUS when two practitioners carry the IHS number, without falling back to the NIK', async () => {
+      const digits = (n: number) => Array.from({ length: n }, () => randomInt(10)).join('');
+      const ihsNumber = `1${digits(10)}`;
+      const twin = { name: `dr. Kembar ${randomUUID()}`, birthDate: '1980-05-06', gender: 'male' as const };
+      // Fresh identifiers, so the seeded pair never collides with other seeds on this mock.
+      await mock.client.seed({
+        practitioners: [
+          { ihsNumber, nik: digits(16), role: 'physician', ...twin },
+          { ihsNumber, nik: digits(16), role: 'physician', ...twin },
+        ],
+      });
+
+      const view = await startVisit({ practitioner: { ihsNumber, nik: worldVisit.physician.nik } });
+
+      expect(view.steps[0]).toMatchObject({ state: 'dead_lettered', deadLetterReason: 'PRACTITIONER_AMBIGUOUS', pins: null });
+    });
+
     it('falls back from a NIK no one has to name + birthDate + gender', async () => {
       const view = await startVisit({ practitioner: { nik: UNKNOWN_NIK, ...byNameBirthDateGender(worldVisit.physician) } });
 
