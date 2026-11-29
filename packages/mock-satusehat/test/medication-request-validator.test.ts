@@ -4,18 +4,26 @@ import { world } from './support/boot-mock.js';
 
 const ORG = '99000001';
 const ENCOUNTER_ID = '5f8d2c8e-7a51-4b0e-9a57-0d7c3f1e9b42';
+const ORDERABLE_DRUG_FORM = 'http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm';
+const MEDICATION_FORM = 'http://terminology.kemkes.go.id/CodeSystem/medication-form';
+/** The contained Medication's medication type: non-compound (rule 10031). */
+const NON_COMPOUND = {
+  url: 'https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType',
+  valueCodeableConcept: { coding: [{ system: 'http://terminology.kemkes.go.id/CodeSystem/medication-type', code: 'NC', display: 'Non-compound' }] },
+};
 
 /** A MedicationRequest body a test can break field by field. */
 type Draft = Record<string, unknown>;
 
-/** A prescription the mock must accept: Paracetamol 500 mg tablets (92000001), contained Medication. */
-function validMedicationRequest(kfaCode = '92000001', doseFormCode = 'BS066'): Draft {
+/** A prescription the mock must accept: Paracetamol 500 mg tablets (92000001), a non-compound contained Medication, counted in tablets (TAB). */
+function validMedicationRequest(kfaCode = '92000001', drugFormCode = 'TAB'): Draft {
   return {
     resourceType: 'MedicationRequest',
     contained: [
       {
         resourceType: 'Medication',
         id: 'medication',
+        extension: [NON_COMPOUND],
         code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: kfaCode, display: 'Parasetamol 500 mg Tablet' }] },
       },
     ],
@@ -31,8 +39,9 @@ function validMedicationRequest(kfaCode = '92000001', doseFormCode = 'BS066'): D
     encounter: { reference: `Encounter/${ENCOUNTER_ID}` },
     authoredOn: '2026-03-02T01:10:00+00:00',
     requester: { reference: 'Practitioner/10009000001' },
+    dosageInstruction: [{ sequence: 1, doseAndRate: [{ doseQuantity: { value: 1, unit: drugFormCode, system: ORDERABLE_DRUG_FORM, code: drugFormCode } }] }],
     dispenseRequest: {
-      quantity: { value: 10, unit: 'Tablet', system: 'http://terminology.kemkes.go.id/CodeSystem/medication-form', code: doseFormCode },
+      quantity: { value: 10, unit: drugFormCode, system: ORDERABLE_DRUG_FORM, code: drugFormCode },
       performer: { reference: `Organization/${ORG}` },
     },
     substitution: { allowedBoolean: true },
@@ -57,7 +66,7 @@ const codesAt = (body: unknown, knownEncounters?: readonly string[]) => validate
 describe('MedicationRequest validator', () => {
   it('accepts a complete prescription of a virtual (92) or an actual (93) product', () => {
     expect(validate(validMedicationRequest())).toEqual([]);
-    expect(validate(validMedicationRequest('93000004', 'BS019'))).toEqual([]);
+    expect(validate(validMedicationRequest('93000004', 'CAP'))).toEqual([]);
   });
 
   it('rejects a body that is not an object', () => {
@@ -83,7 +92,7 @@ describe('MedicationRequest validator', () => {
     expect(codesAt(withChange((m) => (m.medicationReference = { reference: '#other' })))).toEqual([
       ['PAYLOAD_INVALID', 'MedicationRequest.medication'],
     ]);
-    const noKfa = withChange((m) => (m.contained = [{ resourceType: 'Medication', id: 'medication', code: { coding: [] } }]));
+    const noKfa = withChange((m) => (m.contained = [{ resourceType: 'Medication', id: 'medication', extension: [NON_COMPOUND], code: { coding: [] } }]));
     expect(codesAt(noKfa)).toEqual([['PAYLOAD_INVALID', 'MedicationRequest.medication']]);
   });
 
@@ -127,16 +136,41 @@ describe('MedicationRequest validator', () => {
     const noQuantity = withChange((m) => (m.dispenseRequest = { performer: { reference: `Organization/${ORG}` } }));
     expect(codesAt(noQuantity)).toEqual([['PAYLOAD_INVALID', 'MedicationRequest.dispenseRequest.quantity']]);
     const noUnit = withChange((m) => {
-      m.dispenseRequest = { performer: { reference: `Organization/${ORG}` }, quantity: { value: 10, code: 'BS066' } };
+      m.dispenseRequest = { performer: { reference: `Organization/${ORG}` }, quantity: { value: 10, system: ORDERABLE_DRUG_FORM, code: 'TAB' } };
     });
     expect(codesAt(noUnit)).toEqual([['PAYLOAD_INVALID', 'MedicationRequest.dispenseRequest.quantity']]);
   });
 
-  it('needs a positive quantity counted in the product’s KFA dose form', () => {
-    const wrongForm = validMedicationRequest('92000001', 'BS019');
+  it('needs the contained Medication to say its medication type, non-compound (rule 10031)', () => {
+    const medication = (m: Draft) => (m.contained as Draft[])[0] as Draft;
+    expect(codesAt(withChange((m) => delete medication(m).extension))).toEqual([['PAYLOAD_INVALID', 'MedicationRequest.contained.Medication.extension']]);
+    const compound = withChange((m) => {
+      medication(m).extension = [{ ...NON_COMPOUND, valueCodeableConcept: { coding: [{ ...NON_COMPOUND.valueCodeableConcept.coding[0], code: 'SD' }] } }];
+    });
+    expect(codesAt(compound)).toEqual([['PAYLOAD_INVALID', 'MedicationRequest.contained.Medication.extension']]);
+  });
+
+  it('counts the dispense quantity under v3-orderableDrugForm, not the KFA dose form system (rule 10348)', () => {
+    const kfaForm = withChange((m) => {
+      m.dispenseRequest = { performer: { reference: `Organization/${ORG}` }, quantity: { value: 10, unit: 'Tablet', system: MEDICATION_FORM, code: 'BS066' } };
+    });
+    expect(codesAt(kfaForm)).toEqual([['PAYLOAD_INVALID', 'MedicationRequest.dispenseRequest.quantity']]);
+  });
+
+  it('takes a dose quantity only under v3-orderableDrugForm or UCUM (rule 10349)', () => {
+    const doseQuantity = (system: string, code: string) =>
+      withChange((m) => (m.dosageInstruction = [{ doseAndRate: [{ doseQuantity: { value: 1, unit: code, system, code } }] }]));
+    expect(codesAt(doseQuantity(MEDICATION_FORM, 'BS066'))).toEqual([
+      ['PAYLOAD_INVALID', 'MedicationRequest.dosageInstruction[0].doseAndRate[0].doseQuantity.system'],
+    ]);
+    expect(codesAt(doseQuantity('http://unitsofmeasure.org', 'mg'))).toEqual([]);
+  });
+
+  it('needs a positive quantity counted in the product’s dose form', () => {
+    const wrongForm = validMedicationRequest('92000001', 'CAP');
     expect(codesAt(wrongForm)).toEqual([['PAYLOAD_INVALID', 'MedicationRequest.dispenseRequest.quantity']]);
     const zero = withChange((m) => {
-      m.dispenseRequest = { performer: { reference: `Organization/${ORG}` }, quantity: { value: 0, code: 'BS066' } };
+      m.dispenseRequest = { performer: { reference: `Organization/${ORG}` }, quantity: { value: 0, unit: 'TAB', system: ORDERABLE_DRUG_FORM, code: 'TAB' } };
     });
     expect(codesAt(zero)).toEqual([['PAYLOAD_INVALID', 'MedicationRequest.dispenseRequest.quantity']]);
   });

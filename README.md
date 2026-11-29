@@ -46,6 +46,7 @@ Abandoning a case leaves the records its completed steps created at SATUSEHAT in
 
 | Risk | Why it is taken |
 |---|---|
+| Only Tablet and Kapsul products can be prescribed or dispensed | SATUSEHAT counts drug quantities in a drug form (`v3-orderableDrugForm`), not the KFA dose form (rules 10348, 10349, 10050), and publishes no mapping between the two. The hub maps only the pairs its examples show, `BS066` Tablet → `TAB` and `BS019` Kapsul → `CAP` (`docs/research/satusehat-medication-quantity-and-type.md`). A product of any other dose form is built with no quantity unit, and step-time validation dead-letters it `PAYLOAD_INVALID`; a new pair is a code change, then a replay. |
 | Cases closed before migration 0014 keep an Encounter with no diagnosis | SATUSEHAT requires `Encounter.diagnosis` on a `finished` Encounter (rule 10457), so `visit.finished` now carries the visit's ICD-10 diagnosis and a record diagnosis step creates its Condition (ADR 0009); contract check run `20261129041526` confirmed the sandbox creates, searches and references it. Records closed before then are left as they are: source events are immutable, and the hub never received a diagnosis for them. |
 
 ## Commitments

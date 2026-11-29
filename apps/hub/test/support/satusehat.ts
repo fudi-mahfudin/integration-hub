@@ -249,6 +249,15 @@ export function createConditionAtMock(mockBaseUrl: URL, encounterId: string, vis
   });
 }
 
+/** A contained Medication's type, non-compound, as SATUSEHAT requires (rule 10031). */
+const NON_COMPOUND = {
+  url: 'https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType',
+  valueCodeableConcept: { coding: [{ system: 'http://terminology.kemkes.go.id/CodeSystem/medication-type', code: 'NC', display: 'Non-compound' }] },
+};
+
+/** Ten tablets, counted as SATUSEHAT counts drug quantities (rules 10348, 10050). */
+const TABLETS = { value: 10, unit: 'TAB', system: 'http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm', code: 'TAB' };
+
 /**
  * Creates a MedicationRequest for prescription `prescriptionId` on Encounter
  * `encounterId` straight at the mock, as another client of the platform
@@ -258,7 +267,7 @@ export function createMedicationRequestAtMock(mockBaseUrl: URL, encounterId: str
   const org = world.organization.id;
   return createAtMock(mockBaseUrl, 'MedicationRequest', {
     resourceType: 'MedicationRequest',
-    contained: [{ resourceType: 'Medication', id: 'medication', code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '92000001' }] } }],
+    contained: [{ resourceType: 'Medication', id: 'medication', extension: [NON_COMPOUND], code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '92000001' }] } }],
     identifier: [
       { system: PRESCRIPTION_SYSTEM, value: prescriptionId },
       { system: `http://sys-ids.kemkes.go.id/prescription-item/${org}`, value: 'ITEM-1' },
@@ -272,7 +281,7 @@ export function createMedicationRequestAtMock(mockBaseUrl: URL, encounterId: str
     authoredOn: '2026-03-02T01:10:00+00:00',
     requester: { reference: `Practitioner/${worldVisit.physician.ihsNumber}` },
     dispenseRequest: {
-      quantity: { value: 10, unit: 'Tablet', system: 'http://terminology.kemkes.go.id/CodeSystem/medication-form', code: 'BS066' },
+      quantity: TABLETS,
       performer: { reference: `Organization/${org}` },
     },
     substitution: { allowedBoolean: true },
@@ -289,7 +298,7 @@ export function createMedicationDispenseAtMock(mockBaseUrl: URL, ids: { encounte
   const org = world.organization.id;
   return createAtMock(mockBaseUrl, 'MedicationDispense', {
     resourceType: 'MedicationDispense',
-    contained: [{ resourceType: 'Medication', id: 'medication', code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '93000001' }] } }],
+    contained: [{ resourceType: 'Medication', id: 'medication', extension: [NON_COMPOUND], code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '93000001' }] } }],
     identifier: [
       { system: PRESCRIPTION_SYSTEM, value: ids.prescriptionId },
       { system: `http://sys-ids.kemkes.go.id/prescription-item/${org}`, value: 'ITEM-1' },
@@ -300,7 +309,7 @@ export function createMedicationDispenseAtMock(mockBaseUrl: URL, ids: { encounte
     context: { reference: `Encounter/${ids.encounterId}` },
     performer: [{ actor: { reference: `Practitioner/${worldVisit.pharmacist.ihsNumber}` } }],
     authorizingPrescription: [{ reference: `MedicationRequest/${ids.medicationRequestId}` }],
-    quantity: { value: 10, unit: 'Tablet', system: 'http://terminology.kemkes.go.id/CodeSystem/medication-form', code: 'BS066' },
+    quantity: TABLETS,
     whenPrepared: '2026-03-02T01:20:00+00:00',
     whenHandedOver: '2026-03-02T01:30:00+00:00',
     substitution: { wasSubstituted: false },

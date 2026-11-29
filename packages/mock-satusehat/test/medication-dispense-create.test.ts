@@ -7,6 +7,7 @@ import {
   fhir,
   medicationDispense,
   medicationRequest,
+  nonCompound,
   type BootedMock,
 } from './support/boot-mock.js';
 
@@ -66,7 +67,9 @@ describe('MedicationDispense create and search', () => {
     const { encounterId, medicationRequestId } = await prescribed('V-dispense-mismatch', 'RX-3');
     // 93000003 is Parasetamol 650 mg: the same active ingredient as the prescribed 92000001, another strength.
     const body = medicationDispense(encounterId, medicationRequestId, 'RX-3', {
-      contained: [{ resourceType: 'Medication', id: 'medication', code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '93000003' }] } }],
+      contained: [
+        { resourceType: 'Medication', id: 'medication', extension: [nonCompound], code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '93000003' }] } },
+      ],
     });
 
     const res = await fhir(mock.baseUrl, token, 'MedicationDispense', body);

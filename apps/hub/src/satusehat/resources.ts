@@ -29,8 +29,28 @@ export const KFA_SYSTEM = 'http://sys-ids.kemkes.go.id/kfa';
 /** The coding system of ICD-10 codes. */
 export const ICD_10_SYSTEM = 'http://hl7.org/fhir/sid/icd-10';
 
-/** The coding system of KFA dose forms. */
+/** The coding system of KFA dose forms: `Medication.form` only, never a quantity (#84). */
 const MEDICATION_FORM_SYSTEM = 'http://terminology.kemkes.go.id/CodeSystem/medication-form';
+
+/** The coding system SATUSEHAT counts drug quantities in (rules 10348, 10349, 10050; #84). */
+const ORDERABLE_DRUG_FORM_SYSTEM = 'http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm';
+
+/**
+ * The v3-orderableDrugForm code a product of each KFA dose form is counted in
+ * (#84). SATUSEHAT publishes no mapping; these are the pairs its own examples
+ * show (docs/research/satusehat-medication-quantity-and-type.md). A product of
+ * any other dose form gets a quantity with no unit, which the Validation
+ * module rejects before it is sent.
+ */
+const DRUG_FORM_OF_DOSE_FORM: Readonly<Record<string, string>> = { BS066: 'TAB', BS019: 'CAP' };
+
+/** The contained Medication's type: non-compound, as every hub prescription item is one KFA product (rule 10031, #84). */
+const NON_COMPOUND_EXTENSION = {
+  url: 'https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType',
+  valueCodeableConcept: {
+    coding: [{ system: 'http://terminology.kemkes.go.id/CodeSystem/medication-type', code: 'NC', display: 'Non-compound' }],
+  },
+};
 
 const CLASS_DISPLAY = { AMB: 'ambulatory', IMP: 'inpatient encounter', EMER: 'emergency' } as const;
 
@@ -177,12 +197,13 @@ export interface PrescriptionRequest {
 /**
  * The FHIR R4 MedicationRequest of a single-item prescription (#9): `completed`,
  * an `order` in the `community` category, substitution allowed, the drug as a
- * contained Medication coded by KFA, and quantities counted in the KFA dose form.
+ * non-compound contained Medication coded by KFA, and quantities counted in
+ * the drug form of its KFA dose form.
  */
 export function prescriptionMedicationRequestResource(p: PrescriptionRequest): FhirResource {
   const org = p.identifier.organizationId;
   const { display } = p.medication;
-  const unit = doseFormUnit(p.medication);
+  const unit = drugFormUnit(p.medication);
   return {
     resourceType: 'MedicationRequest',
     contained: [containedMedication(p.identifier, p.itemId, p.medication, null)],
@@ -216,9 +237,10 @@ export function prescriptionMedicationRequestResource(p: PrescriptionRequest): F
   };
 }
 
-/** The quantity unit of a KFA product: its dose form, when it has one. */
-function doseFormUnit({ doseForm }: KfaDetails): { unit: string; system: string; code: string } | Record<string, never> {
-  return doseForm ? { unit: doseForm.display, system: MEDICATION_FORM_SYSTEM, code: doseForm.code } : {};
+/** The quantity unit of a KFA product: the drug form of its dose form, when the hub knows one (#84). */
+function drugFormUnit({ doseForm }: KfaDetails): { unit: string; system: string; code: string } | Record<string, never> {
+  const drugForm = doseForm ? DRUG_FORM_OF_DOSE_FORM[doseForm.code] : undefined;
+  return drugForm ? { unit: drugForm, system: ORDERABLE_DRUG_FORM_SYSTEM, code: drugForm } : {};
 }
 
 /** The `prescription/{org}` and `prescription-item/{org}` identifiers a prescription and its dispense both carry (#9). */
@@ -230,12 +252,13 @@ function prescriptionIdentifiers(identifier: PrescriptionIdentifier, itemId: Pre
   ];
 }
 
-/** The contained Medication `#medication`, coded by KFA, with its batch when one is known. */
+/** The contained Medication `#medication`: non-compound, coded by KFA, its form the KFA dose form, with its batch when one is known. */
 function containedMedication(identifier: PrescriptionIdentifier, itemId: PrescriptionItemId, medication: KfaDetails, batch: Batch | null): FhirResource {
   const { product, display, doseForm } = medication;
   return {
     resourceType: 'Medication',
     id: 'medication',
+    extension: [NON_COMPOUND_EXTENSION],
     identifier: [{ system: medicationSystem(identifier.organizationId), use: 'official', value: `${identifier.prescriptionId}-${itemId}` }],
     code: { coding: [{ system: KFA_SYSTEM, code: product.code, display }] },
     status: 'active',
@@ -296,7 +319,7 @@ export interface DispenseRecord {
 /**
  * The FHIR R4 MedicationDispense of a single-item dispense (#9): `completed`,
  * authorized by the case's MedicationRequest, the drug as a contained
- * Medication coded by KFA with its batch, the quantity in its dose form, and
+ * Medication coded by KFA with its batch, the quantity in the drug form of its dose form, and
  * the substitution: `{ wasSubstituted: false }` alone, or type `G` with the
  * mapped reason and the requester and pharmacist responsible.
  */
@@ -320,7 +343,7 @@ export function dispenseMedicationDispenseResource(d: DispenseRecord): FhirResou
     context: { reference: `Encounter/${d.encounter.id}` },
     performer: [{ actor: pharmacist }],
     authorizingPrescription: [{ reference: `MedicationRequest/${d.medicationRequest.id}` }],
-    quantity: { value: d.quantity, ...doseFormUnit(d.medication) },
+    quantity: { value: d.quantity, ...drugFormUnit(d.medication) },
     whenPrepared: platformTime(d.preparedAt),
     whenHandedOver: platformTime(d.handedOverAt),
     substitution,

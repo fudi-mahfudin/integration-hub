@@ -3,13 +3,13 @@
 import type { OrganizationId } from '../auth/source-systems.js';
 import {
   checkBusinessIdentifier,
+  checkDrugQuantity,
   checkTime,
   containedMedication,
   describe,
   isObject,
   isReferenceTo,
   nonEmptyArray,
-  nonEmptyString,
   type Fail,
 } from './payload-checks.js';
 
@@ -25,8 +25,9 @@ const CATEGORY_SYSTEM = 'http://terminology.hl7.org/CodeSystem/medicationrequest
  * substitution.allowedBoolean), the payload constants (`completed`, `order`,
  * `community`, substitution allowed), a `+00:00` authoredOn not before the floor, exactly one `prescription/{org}`
  * and one `prescription-item/{org}` identifier of the case's organization,
- * the case's organization as the dispense performer, a contained Medication
- * coded by KFA, and a positive quantity with a unit.
+ * the case's organization as the dispense performer, a non-compound
+ * contained Medication coded by KFA, and a positive quantity and dose
+ * quantities counted under v3-orderableDrugForm (#84).
  */
 export function checkMedicationRequest(body: unknown, organizationId: OrganizationId, fail: Fail): void {
   if (!isObject(body)) return fail('MedicationRequest', `must be a JSON object, got ${describe(body)}`);
@@ -67,7 +68,12 @@ export function checkMedicationRequest(body: unknown, organizationId: Organizati
   if (typeof quantity.value !== 'number' || !(quantity.value > 0)) {
     fail(at('dispenseRequest.quantity.value'), `must be a number greater than 0, got ${describe(quantity.value)}`);
   }
-  if (!nonEmptyString(quantity.unit) || !nonEmptyString(quantity.code)) {
-    fail(at('dispenseRequest.quantity'), `needs a unit and a code (the KFA dose form), got ${describe(dispenseRequest.quantity)}`);
-  }
+  checkDrugQuantity(dispenseRequest.quantity, at('dispenseRequest.quantity'), fail);
+  (nonEmptyArray(body.dosageInstruction) ?? []).forEach((dosage, i) => {
+    (isObject(dosage) ? (nonEmptyArray(dosage.doseAndRate) ?? []) : []).forEach((rate, j) => {
+      if (isObject(rate) && rate.doseQuantity !== undefined) {
+        checkDrugQuantity(rate.doseQuantity, at(`dosageInstruction[${i}].doseAndRate[${j}].doseQuantity`), fail);
+      }
+    });
+  });
 }

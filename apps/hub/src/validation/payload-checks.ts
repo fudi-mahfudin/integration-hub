@@ -14,6 +14,11 @@ const DATE_FLOOR_DAY = DATE_FLOOR.slice(0, 10);
 const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_FLOOR_MS = Date.parse(DATE_FLOOR);
 
+/** The coding system SATUSEHAT counts drug quantities in (rules 10348, 10349, 10050; #84). */
+const ORDERABLE_DRUG_FORM_SYSTEM = 'http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm';
+const MEDICATION_TYPE_URL = 'https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType';
+const MEDICATION_TYPE_SYSTEM = 'http://terminology.kemkes.go.id/CodeSystem/medication-type';
+
 /** Checks a platform time and the floor; returns it as epoch ms when valid. */
 export function checkTime(value: unknown, path: string, fail: Fail): number | undefined {
   const match = typeof value === 'string' ? PLATFORM_TIME.exec(value) : null;
@@ -111,5 +116,27 @@ export function containedMedication(body: Record<string, unknown>, resourceType:
   if (!codings.some((c) => isObject(c) && c.system === KFA_SYSTEM && nonEmptyString(c.code))) {
     fail(`${resourceType}.contained.Medication.code`, `needs a coding under ${KFA_SYSTEM}, got ${describe(medication.code)}`);
   }
+  const nonCompound = (nonEmptyArray(medication.extension) ?? []).some(
+    (e) =>
+      isObject(e) &&
+      e.url === MEDICATION_TYPE_URL &&
+      isObject(e.valueCodeableConcept) &&
+      (nonEmptyArray(e.valueCodeableConcept.coding) ?? []).some((c) => isObject(c) && c.system === MEDICATION_TYPE_SYSTEM && c.code === 'NC'),
+  );
+  if (!nonCompound) {
+    fail(`${resourceType}.contained.Medication.extension`, `needs the ${MEDICATION_TYPE_URL} extension with code "NC" (non-compound), got ${describe(medication.extension)}`);
+  }
   return medication;
+}
+
+/**
+ * Checks a drug quantity is counted under v3-orderableDrugForm, with a unit
+ * and a code (#84): SATUSEHAT rejects one counted in the KFA dose form.
+ * Its value is checked by the caller.
+ */
+export function checkDrugQuantity(value: unknown, path: string, fail: Fail): void {
+  const quantity = isObject(value) ? value : {};
+  if (quantity.system !== ORDERABLE_DRUG_FORM_SYSTEM || !nonEmptyString(quantity.unit) || !nonEmptyString(quantity.code)) {
+    fail(path, `needs a unit and a code under ${ORDERABLE_DRUG_FORM_SYSTEM} (the drug form of the KFA dose form), got ${describe(value)}`);
+  }
 }

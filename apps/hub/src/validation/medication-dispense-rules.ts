@@ -3,6 +3,7 @@
 import type { OrganizationId } from '../auth/source-systems.js';
 import {
   checkBusinessIdentifier,
+  checkDrugQuantity,
   checkPlainDate,
   checkTime,
   containedMedication,
@@ -35,7 +36,9 @@ const SUBSTITUTION_REASONS = new Set([
  * (`completed`), `+00:00` times not before the floor, a batch (when sent)
  * with a lot and a plain expiry date not before the floor, exactly one
  * `prescription/{org}` and one `prescription-item/{org}` identifier of the
- * case's organization, exactly one authorizing MedicationRequest, and the
+ * case's organization, a non-compound contained Medication, a quantity
+ * counted under v3-orderableDrugForm (#84), exactly one authorizing
+ * MedicationRequest, and the
  * substitution as the hub sends it: `wasSubstituted` equal to
  * `judgedSubstituted` (the KFA judgement; null when the product was not
  * judged); no substitution is `{ wasSubstituted: false }` alone; a
@@ -68,8 +71,8 @@ export function checkMedicationDispense(body: unknown, organizationId: Organizat
   const quantity = isObject(body.quantity) ? body.quantity : {};
   if (typeof quantity.value !== 'number' || !(quantity.value > 0)) {
     fail(at('quantity'), `needs a value greater than 0, got ${describe(body.quantity)}`);
-  } else if (!nonEmptyString(quantity.unit) || !nonEmptyString(quantity.code)) {
-    fail(at('quantity'), `needs a unit and a code (the KFA dose form), got ${describe(body.quantity)}`);
+  } else {
+    checkDrugQuantity(body.quantity, at('quantity'), fail);
   }
 
   const medication = containedMedication(body, 'MedicationDispense', fail);
