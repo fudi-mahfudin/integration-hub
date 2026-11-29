@@ -79,7 +79,7 @@ Each item is `{ itemId, drugCode, quantity, dosage }`:
 |---|---|
 | `itemId` | The source's item number, 1-64 characters. It becomes the `prescription-item/{org}` identifier. |
 | `drugCode` | The hospital's **local** drug code, 1-64 characters. The hub maps it to a KFA code; the source never sends KFA codes. |
-| `quantity` | How much to dispense, a number greater than 0. No unit: the hub counts it in the mapped KFA product's dose form. |
+| `quantity` | How much to dispense, a number greater than 0. No unit: the hub counts it in the drug form of the mapped KFA product's dose form. Only Tablet (`BS066`) and Kapsul (`BS019`) products have one today; any other is dead-lettered `PAYLOAD_INVALID` (#84). |
 | `dosage` | `{ text, timesPerDay, doseAmount, routeCode }`: `text` 1-500 characters, `timesPerDay` a whole number greater than 0, `doseAmount` a number greater than 0 (in the dose form), `routeCode` 1-16 characters (for example `O`, oral). |
 
 A case supports one prescription with one drug item (ADR 0004). A second `prescription.written` for the visit with another `prescriptionId` or `itemId` is `422 UNSUPPORTED_MULTI_ITEM`; with the same pair it is `409 EVENT_ALREADY_RECORDED`. A prescription may arrive before its `visit.started`: it is stored, and submitted once the visit's Encounter exists.

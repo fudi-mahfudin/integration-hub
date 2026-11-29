@@ -90,6 +90,10 @@ _Avoid_: Error log, attempt log (that is a step's record of its attempts), dead 
 What the hub knows about a KFA code: its level, its parent virtual product (for an actual product), its active ingredients as a set of 91 codes, its name and its dose form. Fetched from KFA v2 the first time a code is used and stored, shared by every source system.
 _Avoid_: KFA cache (a cache may lose a value; KFA details are kept), KFA mapping (a mapping is the operator's local code → KFA code)
 
+**Drug form**:
+The HL7 `v3-orderableDrugForm` code (`TAB`, `CAP`) that SATUSEHAT counts a prescription's and a dispense's quantities in. A product's KFA dose form (`BS066` Tablet) stays in `Medication.form`. The hub derives the drug form from the dose form by a fixed table of the pairs SATUSEHAT's own examples show (#84); a dose form outside it has no drug form.
+_Avoid_: Quantity unit as a KFA dose form (SATUSEHAT rejects it, rules 10348, 10349, 10050)
+
 **Attempt log**:
 A step's append-only record of its attempts (the database rejects updates and deletes; migration 0014 alone renumbered update visit's attempts from step 4 to 5, ADR 0009): when each started and ended, its outcome, error code and HTTP status, the values it used, how each person was found, and every validation violation.
 _Avoid_: Submission log (that is the mock SATUSEHAT's record of requests), history, audit log

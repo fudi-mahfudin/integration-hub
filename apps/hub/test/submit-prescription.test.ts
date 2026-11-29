@@ -69,7 +69,7 @@ describe('submit prescription: a prescription.written becomes a MedicationReques
 
   it('sends the prescription as SATUSEHAT takes it, and pins the KFA product and the requester', async () => {
     const visit = worldVisitStarted();
-    // AMX500 maps to KFA 92000003, Amoksisilin 500 mg Kapsul, counted in capsules (BS019).
+    // AMX500 maps to KFA 92000003, Amoksisilin 500 mg Kapsul: dose form Kapsul (BS019), counted in capsules (CAP, #84).
     const prescription = worldPrescriptionWritten(visit.visitId, {
       item: { drugCode: 'AMX500', quantity: 15, dosage: { text: '3 x 1 kapsul', timesPerDay: 3, doseAmount: 1, routeCode: 'O' } },
     });
@@ -79,7 +79,7 @@ describe('submit prescription: a prescription.written becomes a MedicationReques
 
     const posts = (await mock.client.log({ visitKey: visit.visitId, resourceType: 'MedicationRequest' })).filter((e) => e.method === 'POST');
     expect(posts).toHaveLength(1);
-    const capsules = { unit: 'Kapsul', system: 'http://terminology.kemkes.go.id/CodeSystem/medication-form', code: 'BS019' };
+    const capsules = { unit: 'CAP', system: 'http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm', code: 'CAP' };
     expect(posts[0]?.request.body).toMatchObject({
       resourceType: 'MedicationRequest',
       identifier: [
@@ -89,7 +89,19 @@ describe('submit prescription: a prescription.written becomes a MedicationReques
       status: 'completed',
       intent: 'order',
       category: [{ coding: [{ code: 'community' }] }],
-      contained: [{ resourceType: 'Medication', code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '92000003' }] } }],
+      contained: [
+        {
+          resourceType: 'Medication',
+          extension: [
+            {
+              url: 'https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType',
+              valueCodeableConcept: { coding: [{ system: 'http://terminology.kemkes.go.id/CodeSystem/medication-type', code: 'NC', display: 'Non-compound' }] },
+            },
+          ],
+          code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '92000003' }] },
+          form: { coding: [{ system: 'http://terminology.kemkes.go.id/CodeSystem/medication-form', code: 'BS019', display: 'Kapsul' }] },
+        },
+      ],
       subject: { reference: `Patient/${worldVisit.patient.ihsNumber}` },
       encounter: { reference: `Encounter/${view.steps[0]?.remote?.id}` },
       // 08:10:00.750 at +07:00 is 01:10:00 UTC, truncated to the second.

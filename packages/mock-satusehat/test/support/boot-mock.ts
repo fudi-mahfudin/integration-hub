@@ -118,6 +118,12 @@ export async function createdId(res: Response): Promise<string> {
   return body.id;
 }
 
+/** The MedicationType extension of a contained Medication that is a single KFA product: non-compound (rule 10031). */
+export const nonCompound = {
+  url: 'https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType',
+  valueCodeableConcept: { coding: [{ system: 'http://terminology.kemkes.go.id/CodeSystem/medication-type', code: 'NC', display: 'Non-compound' }] },
+};
+
 /** A MedicationRequest for Paracetamol 500 mg tablets (92000001) on Encounter `encounterId`, under prescription `prescriptionId`. */
 export function medicationRequest(
   encounterId: string,
@@ -133,6 +139,7 @@ export function medicationRequest(
       {
         resourceType: 'Medication',
         id: 'medication',
+        extension: [nonCompound],
         code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '92000001', display: 'Parasetamol 500 mg Tablet' }] },
       },
     ],
@@ -149,7 +156,7 @@ export function medicationRequest(
     authoredOn: '2026-03-02T01:10:00+00:00',
     requester: { reference: `Practitioner/${practitioner?.ihsNumber}` },
     dispenseRequest: {
-      quantity: { value: 10, unit: 'Tablet', system: 'http://terminology.kemkes.go.id/CodeSystem/medication-form', code: 'BS066' },
+      quantity: { value: 10, unit: 'TAB', system: 'http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm', code: 'TAB' },
       performer: { reference: `Organization/${org}` },
     },
     substitution: { allowedBoolean: true },
@@ -178,6 +185,7 @@ export function medicationDispense(
       {
         resourceType: 'Medication',
         id: 'medication',
+        extension: [nonCompound],
         code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '93000001', display: 'Parasetamol 500 mg Tablet (Fiktif Farma A)' }] },
         batch: { lotNumber: 'LOT-1', expirationDate: '2027-04-24' },
       },
@@ -192,7 +200,7 @@ export function medicationDispense(
     context: { reference: `Encounter/${encounterId}` },
     performer: [{ actor: { reference: `Practitioner/${pharmacist?.ihsNumber}` } }],
     authorizingPrescription: [{ reference: `MedicationRequest/${medicationRequestId}` }],
-    quantity: { value: 10, unit: 'Tablet', system: 'http://terminology.kemkes.go.id/CodeSystem/medication-form', code: 'BS066' },
+    quantity: { value: 10, unit: 'TAB', system: 'http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm', code: 'TAB' },
     whenPrepared: '2026-03-02T01:20:00+00:00',
     whenHandedOver: '2026-03-02T01:30:00+00:00',
     substitution: { wasSubstituted: false },

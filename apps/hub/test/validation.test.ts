@@ -136,12 +136,24 @@ const AMOXICLAV = kfa('93000401', 93, ['91000003', '91000002'], '92000401');
 const AMOXICLAV_OTHER_BRAND = kfa('93000402', 93, ['91000002', '91000003'], '92000402');
 const INGREDIENT = kfa('91000001', 91, []);
 
+const ORDERABLE_DRUG_FORM = 'http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm';
+const MEDICATION_FORM = 'http://terminology.kemkes.go.id/CodeSystem/medication-form';
+/** Ten tablets, counted as SATUSEHAT counts drug quantities (#84). */
+const TABLETS = { value: 10, unit: 'TAB', system: ORDERABLE_DRUG_FORM, code: 'TAB' };
+/** The same ten tablets counted in the KFA dose form, which SATUSEHAT rejects (rules 10348, 10349, 10050). */
+const KFA_FORM_TABLETS = { value: 10, unit: 'Tablet', system: MEDICATION_FORM, code: 'BS066' };
+/** The contained Medication's medication type: non-compound (rule 10031). */
+const NON_COMPOUND = {
+  url: 'https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType',
+  valueCodeableConcept: { coding: [{ system: 'http://terminology.kemkes.go.id/CodeSystem/medication-type', code: 'NC', display: 'Non-compound' }] },
+};
+
 /** A prescription's MedicationRequest that passes every PAYLOAD_INVALID rule; overrides are shallow-merged. */
 function medicationRequest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     resourceType: 'MedicationRequest',
     contained: [
-      { resourceType: 'Medication', id: 'medication', code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '92000101' }] } },
+      { resourceType: 'Medication', id: 'medication', extension: [NON_COMPOUND], code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '92000101' }] } },
     ],
     identifier: [
       { system: `http://sys-ids.kemkes.go.id/prescription/${ORG}`, value: 'RX-1' },
@@ -155,8 +167,9 @@ function medicationRequest(overrides: Record<string, unknown> = {}): Record<stri
     encounter: { reference: 'Encounter/5f8d2c8e-7a51-4b0e-9a57-0d7c3f1e9b42' },
     authoredOn: '2026-03-02T01:10:00+00:00',
     requester: { reference: 'Practitioner/10009880728' },
+    dosageInstruction: [{ sequence: 1, doseAndRate: [{ doseQuantity: { ...TABLETS, value: 1 } }] }],
     dispenseRequest: {
-      quantity: { value: 10, unit: 'Tablet', system: 'http://terminology.kemkes.go.id/CodeSystem/medication-form', code: 'BS066' },
+      quantity: TABLETS,
       performer: { reference: `Organization/${ORG}` },
     },
     substitution: { allowedBoolean: true },
@@ -194,6 +207,7 @@ function medicationDispense(overrides: Record<string, unknown> = {}): Record<str
       {
         resourceType: 'Medication',
         id: 'medication',
+        extension: [NON_COMPOUND],
         code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '93000101' }] },
         batch: { lotNumber: 'LOT-1', expirationDate: '2027-04-24' },
       },
@@ -208,7 +222,7 @@ function medicationDispense(overrides: Record<string, unknown> = {}): Record<str
     context: { reference: 'Encounter/5f8d2c8e-7a51-4b0e-9a57-0d7c3f1e9b42' },
     performer: [{ actor: { reference: PHARMACIST } }],
     authorizingPrescription: [{ reference: 'MedicationRequest/0b6f6c1e-8a0e-4d55-9b4b-3f1f1d7f2a10' }],
-    quantity: { value: 10, unit: 'Tablet', system: 'http://terminology.kemkes.go.id/CodeSystem/medication-form', code: 'BS066' },
+    quantity: TABLETS,
     whenPrepared: '2026-03-02T01:20:00+00:00',
     whenHandedOver: '2026-03-02T01:30:00+00:00',
     substitution: { wasSubstituted: false },
@@ -337,12 +351,24 @@ describe('validateStepPayload: a dispense’s MedicationDispense', () => {
   it('takes no batch, or a lot with a plain expiry date not before the floor', () => {
     const withBatch = (batch: unknown) =>
       medicationDispense({
-        contained: [{ resourceType: 'Medication', id: 'medication', code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '93000101' }] }, batch }],
+        contained: [
+          { resourceType: 'Medication', id: 'medication', extension: [NON_COMPOUND], code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '93000101' }] }, batch },
+        ],
       });
     expect(pathsOf(withBatch(undefined))).toEqual([]);
     expect(pathsOf(withBatch({ lotNumber: 'LOT-1', expirationDate: '2014-06-02' }))).toEqual(invalid('contained.Medication.batch.expirationDate'));
     expect(pathsOf(withBatch({ lotNumber: 'LOT-1', expirationDate: '2027-04-24T00:00:00+00:00' }))).toEqual(invalid('contained.Medication.batch.expirationDate'));
     expect(pathsOf(withBatch({ expirationDate: '2027-04-24' }))).toEqual(invalid('contained.Medication.batch.lotNumber'));
+  });
+
+  it('counts the quantity under v3-orderableDrugForm, not the KFA dose form system (rule 10050)', () => {
+    expect(pathsOf(medicationDispense({ quantity: KFA_FORM_TABLETS }))).toEqual(invalid('quantity'));
+  });
+
+  it('needs the contained Medication to say it is non-compound (rule 10031)', () => {
+    const untyped = medicationDispense();
+    delete ((untyped.contained as Record<string, unknown>[])[0] as Record<string, unknown>).extension;
+    expect(pathsOf(untyped)).toEqual(invalid('contained.Medication.extension'));
   });
 
   it('a dispense that is no substitution carries only wasSubstituted: false', () => {
@@ -528,8 +554,20 @@ describe('validateStepPayload: a prescription’s MedicationRequest', () => {
   });
 
   it('needs the contained Medication coded by KFA', () => {
-    const built = medicationRequest({ contained: [{ resourceType: 'Medication', id: 'medication', code: { coding: [] } }] });
+    const built = medicationRequest({ contained: [{ resourceType: 'Medication', id: 'medication', extension: [NON_COMPOUND], code: { coding: [] } }] });
     expect(pathsOf(built)).toEqual([['PAYLOAD_INVALID', 'MedicationRequest.contained.Medication.code']]);
+  });
+
+  it('needs the contained Medication to say it is non-compound (rule 10031)', () => {
+    const untyped = medicationRequest({ contained: [{ resourceType: 'Medication', id: 'medication', code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '92000101' }] } }] });
+    expect(pathsOf(untyped)).toEqual([['PAYLOAD_INVALID', 'MedicationRequest.contained.Medication.extension']]);
+  });
+
+  it('counts the dispense and dose quantities under v3-orderableDrugForm, not the KFA dose form system (rules 10348, 10349)', () => {
+    const dispensed = medicationRequest({ dispenseRequest: { quantity: KFA_FORM_TABLETS, performer: { reference: `Organization/${ORG}` } } });
+    expect(pathsOf(dispensed)).toEqual([['PAYLOAD_INVALID', 'MedicationRequest.dispenseRequest.quantity']]);
+    const dose = medicationRequest({ dosageInstruction: [{ doseAndRate: [{ doseQuantity: { ...KFA_FORM_TABLETS, value: 1 } }] }] });
+    expect(pathsOf(dose)).toEqual([['PAYLOAD_INVALID', 'MedicationRequest.dosageInstruction[0].doseAndRate[0].doseQuantity']]);
   });
 
   it('puts KFA_LEVEL_INVALID before PAYLOAD_INVALID, and logs both', () => {

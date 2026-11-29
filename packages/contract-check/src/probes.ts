@@ -12,7 +12,8 @@ import type { Target } from './target.js';
 /** What later requests take from earlier answers on the same side. */
 export interface Learned {
   token: string;
-  kfa: { code: string; display: string; doseForm: { code: string; display: string } };
+  /** The probed KFA product: its dose form goes in `Medication.form`, its drug form counts the quantities (#84). */
+  kfa: { code: string; display: string; doseForm: { code: string; display: string }; drugForm: string };
   patient: string;
   practitioner: string;
   pharmacist: string;
@@ -57,6 +58,19 @@ export interface Probe {
 const NIK_SYSTEM = 'https://fhir.kemkes.go.id/id/nik';
 const KFA_SYSTEM = 'http://sys-ids.kemkes.go.id/kfa';
 const MEDICATION_FORM_SYSTEM = 'http://terminology.kemkes.go.id/CodeSystem/medication-form';
+/** The coding system SATUSEHAT counts drug quantities in (rules 10348, 10349, 10050; #84). */
+const ORDERABLE_DRUG_FORM_SYSTEM = 'http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm';
+/**
+ * The v3-orderableDrugForm code each KFA dose form is counted in, as the hub
+ * sends it (#84): the pairs SATUSEHAT's own examples show, as no mapping is
+ * published (docs/research/satusehat-medication-quantity-and-type.md).
+ */
+const DRUG_FORM_OF_DOSE_FORM: Readonly<Record<string, string>> = { BS066: 'TAB', BS019: 'CAP' };
+/** The contained Medication's type: non-compound (rule 10031, #84). */
+const NON_COMPOUND = {
+  url: 'https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType',
+  valueCodeableConcept: { coding: [{ system: 'http://terminology.kemkes.go.id/CodeSystem/medication-type', code: 'NC', display: 'Non-compound' }] },
+};
 const FHIR_JSON = 'application/fhir+json';
 /** The fictional visit's diagnosis: J00, an ICD-10 code SATUSEHAT's terminology holds. */
 const DIAGNOSIS = { code: 'J00', display: 'Acute nasopharyngitis [common cold]' };
@@ -126,6 +140,7 @@ function containedMedication(ctx: ProbeContext, kfa: Learned['kfa'], batch: bool
   return {
     resourceType: 'Medication',
     id: 'medication',
+    extension: [NON_COMPOUND],
     identifier: [
       { system: `http://sys-ids.kemkes.go.id/medication/${ctx.target.organizationId}`, use: 'official', value: `${ctx.run.prescriptionId}-${ctx.run.itemId}` },
     ],
@@ -144,7 +159,7 @@ function prescriptionIdentifiers(ctx: ProbeContext) {
   ];
 }
 
-const doseUnit = (kfa: Learned['kfa']) => ({ unit: kfa.doseForm.display, system: MEDICATION_FORM_SYSTEM, code: kfa.doseForm.code });
+const doseUnit = (kfa: Learned['kfa']) => ({ unit: kfa.drugForm, system: ORDERABLE_DRUG_FORM_SYSTEM, code: kfa.drugForm });
 
 /** Every learned value `keys` names, or `undefined` when one is missing. */
 function needs<K extends keyof Learned>(ctx: ProbeContext, ...keys: K[]): Pick<Learned, K> | undefined {
@@ -196,7 +211,14 @@ export const PROBES: readonly Probe[] = [
     },
     learn: (ctx, answer) => {
       const { result } = kfaLookupSchema.parse(answer.body);
-      ctx.learned.kfa = { code: result.kfa_code, display: result.name, doseForm: { code: result.dosage_form.code, display: result.dosage_form.name } };
+      const doseForm = { code: result.dosage_form.code, display: result.dosage_form.name };
+      const drugForm = DRUG_FORM_OF_DOSE_FORM[doseForm.code];
+      if (drugForm === undefined) {
+        throw new Error(
+          `KFA ${result.kfa_code} has dose form ${doseForm.code} ("${doseForm.display}"), which has no v3-orderableDrugForm code; expected one of ${Object.keys(DRUG_FORM_OF_DOSE_FORM).join(', ')}`,
+        );
+      }
+      ctx.learned.kfa = { code: result.kfa_code, display: result.name, doseForm, drugForm };
     },
   },
   personByNik('patient-by-nik', 'Patient', (t) => t.subjects.patientNik, 'patient'),
