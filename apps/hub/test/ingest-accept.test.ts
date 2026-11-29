@@ -48,6 +48,7 @@ describe('ingest: accepting visit.started', () => {
       deadLetterReason: null,
       reasonClass: null,
       deadLetteredSince: null,
+      missingMapping: null,
       replayCount: 0,
       replays: [],
       abandonment: null,

@@ -9,6 +9,7 @@
   "scripts": {
     "deps:up": "docker compose up -d --wait postgres redis",
     "obs:up": "docker compose up -d --wait prometheus grafana jaeger",
+    "dashboard": "pnpm --filter @integration-hub/dashboard start",
     "app:up": "docker compose --profile app up -d --build --wait mock hub worker-1 worker-2",
     "stack:up": "docker compose --profile app --profile simulator build && docker compose --profile app up -d --wait postgres redis prometheus grafana jaeger mock hub worker-1 worker-2 && docker compose --profile app --profile simulator run --rm simulator",
     "stack:down": "docker compose --profile app --profile simulator down -v",
@@ -21,7 +22,7 @@
     "bigrun": "pnpm --filter @integration-hub/bigrun bigrun",
     "bigrun:publish": "pnpm --filter @integration-hub/bigrun publish-results",
     "loadtest": "pnpm --filter @integration-hub/bigrun loadtest",
-    "boundaries": "depcruise packages apps --config .dependency-cruiser.cjs --exclude \"(^|/)(node_modules|dist)/\"",
+    "boundaries": "depcruise packages apps --config .dependency-cruiser.cjs --exclude \"(^|/)(node_modules|dist|\\.next)/\"",
     "cacherun": "pnpm --filter @integration-hub/bigrun cacherun",
     "contract:check": "pnpm --filter @integration-hub/contract-check contract:check"
   },

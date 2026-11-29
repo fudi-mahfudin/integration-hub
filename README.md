@@ -213,6 +213,14 @@ The worker keeps under a rate limit per platform API (100 rps for FHIR and 50 fo
 
 The worker caches the practitioners' IHS numbers it finds by an exact NIK lookup in Redis for 24h (`ihs_practitioner`; `IHS_CACHES=none` turns it off), under an HMAC of the NIK with `IHS_CACHE_PEPPER` (the development pepper is public; production must set its own). Patients are searched for at SATUSEHAT every time: their cache missed the Cache run bar and was removed. Fallback lookups and "not found" are never cached. A Redis error, or an answer slower than 50 ms, counts as a miss. A replayed step searches past the cache and overwrites the entry, and SATUSEHAT permanently rejecting a step's write deletes every entry that attempt used. Each attempt log entry says whether each IHS number came from the cache or from SATUSEHAT (`lookupSources`). Redis keeps nothing on disk.
 
+**The dashboard** (`apps/dashboard`, Next.js) is the operator's screen for the hub, after `pnpm build`, with the hub service running:
+
+```sh
+pnpm dashboard   # serves http://localhost:3100
+```
+
+Its sidebar has three screens, ordered by urgency: Dead-letter (with the dead-lettered count), Cases (with the stalled count) and Integration status (`!` when a worker's circuit breaker is not closed, `?` when Prometheus doesn't answer). Cases lists cases by queue (All, Needs action, Stalled, Waiting, Active, Completed, Abandoned), step, source and visit number. Beside the list, one case's whole story is shown on one timeline, with Replay, Abandon… and, for `MAPPING_MISSING`, the mapping fix with "Save & replay". The Dead-letter and Integration status screens are placeholders for now. The dashboard's server holds the admin API key (`HUB_ADMIN_API_KEY`, default `dev-admin-key`) and calls the hub at `HUB_URL` (default `http://localhost:3000`); the browser never sees the key. It reads breaker states from `PROMETHEUS_URL` (default `http://localhost:9090`) and links each case to its traces at `JAEGER_UI_URL` (default `http://localhost:16686`). `pnpm --filter @integration-hub/dashboard dev` runs it with hot reload.
+
 To see why Redis alone can't detect duplicate ingests (ADR 0003), run `npm run demo:naive-race` (after `pnpm deps:up` and `pnpm migrate`). It fires 20 identical requests at once against the deliberately broken `IDEMPOTENCY_STORE=naive-redis` and then against the Postgres store, and prints how the answers differ.
 
 To run the mock SATUSEHAT on its own (it needs no Postgres or Redis), see [packages/mock-satusehat/README.md](packages/mock-satusehat/README.md).
@@ -232,6 +240,7 @@ The hub never migrates itself: always run `pnpm migrate` before starting it. At 
 | Path | What |
 |---|---|
 | `apps/hub` | The hub: one NestJS + Fastify codebase, deployed as the hub service (`main.ts`) and the worker process (`worker-main.ts`) (ADR 0001) |
+| `apps/dashboard` | The operator's Next.js dashboard: it talks to the hub only through its HTTP API, with the admin API key held server-side |
 | `apps/hub/seed` | The operator's location and drug mapping seeds, loaded idempotently at boot |
 | `packages/mock-satusehat` | The mock SATUSEHAT: a stateful fake platform with its own validator (ADR 0006) and the `/__mock/*` inspection and control API; never deployed publicly |
 | `packages/simulator` | The source simulator: plans seeded batches of fictional visits from the world dataset and sends them to the hub as a source system |
@@ -247,4 +256,3 @@ The hub never migrates itself: always run `pnpm migrate` before starting it. At 
 | `observability` | Prometheus scrape config and the Grafana data source and dashboards, provisioned from committed JSON (Jaeger needs no config) |
 | `.github/workflows/ci.yml` | CI: typecheck, the import-boundary check (`pnpm boundaries`), and the same `pnpm test` against Postgres and Redis service containers; and the big run at 200 visits (`pnpm bigrun --ci`) against the compose stack |
 
-Later: `apps/dashboard`.

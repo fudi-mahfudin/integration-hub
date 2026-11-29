@@ -38,6 +38,15 @@ module.exports = {
       from: { path: '^packages/contract-check/' },
       to: { path: ['^apps/hub/', 'node_modules/@integration-hub/hub/'] },
     },
+    {
+      name: 'dashboard-is-independent-of-the-hub',
+      comment:
+        'The dashboard reads and acts on the hub only through its public HTTP API, with the admin API key held server-side (#21, #50), ' +
+        'so it must not import any hub module.',
+      severity: 'error',
+      from: { path: '^apps/dashboard/' },
+      to: { path: ['^apps/hub/', 'node_modules/@integration-hub/hub/'] },
+    },
   ],
   options: {
     doNotFollow: { path: 'node_modules' },
