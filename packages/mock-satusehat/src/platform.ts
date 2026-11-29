@@ -6,7 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Clock } from './clock.js';
 import type { Effect } from './submission-log.js';
 import * as templates from './templates/index.js';
-import { MOTHER_NIK_SYSTEM, NIK_SYSTEM } from './templates/resources.js';
+import { MOTHER_NIK_SYSTEM, NIK_SYSTEM, PRACTITIONER_IHS_SYSTEM } from './templates/resources.js';
 import { validateCondition } from './validation/condition.js';
 import { validateEncounter } from './validation/encounter.js';
 import { validateMedicationDispense } from './validation/medication-dispense.js';
@@ -188,6 +188,10 @@ export class Platform {
           ? this.world.patients.filter((p) => p.nik === identifier.value).map((p) => templates.patientResource(p))
           : this.world.practitioners.filter((p) => p.nik === identifier.value).map((p) => templates.practitionerResource(p));
       return answer(hits, { businessIdentifier });
+    }
+    if (resourceType === 'Practitioner' && identifier?.system === PRACTITIONER_IHS_SYSTEM) {
+      const hits = this.world.practitioners.filter((p) => p.ihsNumber === identifier.value).map((p) => templates.practitionerResource(p));
+      return answer(hits, { businessIdentifier: `${PRACTITIONER_IHS_SYSTEM}|${identifier.value}` });
     }
     if (resourceType === 'Patient' && identifier?.system === MOTHER_NIK_SYSTEM) {
       const hits = this.world.patients.filter((p) => p.motherNik === identifier.value).map((p) => templates.patientResource(p));

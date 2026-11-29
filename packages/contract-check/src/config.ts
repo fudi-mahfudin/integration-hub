@@ -75,7 +75,7 @@ const liveSeedSchema = z.object({
   locationId: z.string().min(1),
   patientNik: nik,
   practitionerNik: nik,
-  pharmacistNik: nik,
+  pharmacistIhsNumber: z.string().regex(/^\d{11}$/, "an 11-digit practitioner IHS number (the dummy pharmacist's no longer resolves by NIK, #86)"),
   kfaProductCode: z.string().regex(/^93\d+$/, 'a KFA 93 (actual product) code'),
 });
 

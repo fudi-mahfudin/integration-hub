@@ -48,6 +48,21 @@ describe('search', () => {
     expect(body).toMatchObject({ total: 1, entry: [{ resource: { resourceType: 'Practitioner', id: pharmacist?.ihsNumber } }] });
   });
 
+  it('finds a world practitioner by IHS number under nakes-his-number, which its hits carry as on the sandbox (#86)', async () => {
+    const pharmacist = world.practitioners.find((p) => p.role === 'pharmacist');
+    if (!pharmacist) throw new Error('world has no pharmacist');
+    const IHS = 'https://fhir.kemkes.go.id/id/nakes-his-number';
+
+    const { status, body } = await search(`Practitioner?identifier=${IHS}|${pharmacist.ihsNumber}`);
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      total: 1,
+      entry: [{ resource: { resourceType: 'Practitioner', id: pharmacist.ihsNumber, identifier: expect.arrayContaining([{ system: IHS, value: pharmacist.ihsNumber }]) } }],
+    });
+    expect((await search(`Practitioner?identifier=${IHS}|00000000000`)).body).toMatchObject({ total: 0 });
+  });
+
   it('finds a world practitioner by name, birthdate and gender, ignoring the case of the name', async () => {
     const physician = world.practitioners.find((p) => p.role === 'physician');
     if (!physician) throw new Error('world has no physician');

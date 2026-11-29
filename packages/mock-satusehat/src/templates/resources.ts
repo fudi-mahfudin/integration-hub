@@ -7,6 +7,8 @@ export const NIK_SYSTEM = 'https://fhir.kemkes.go.id/id/nik';
 export const MOTHER_NIK_SYSTEM = 'https://fhir.kemkes.go.id/id/nik-ibu';
 /** Identifier system for an IHS number. */
 export const IHS_SYSTEM = 'https://fhir.kemkes.go.id/id/ihs-number';
+/** Identifier system the platform's own Practitioner records carry their IHS number under (seen on the sandbox, #86). */
+export const PRACTITIONER_IHS_SYSTEM = 'https://fhir.kemkes.go.id/id/nakes-his-number';
 
 /** A world patient as a Patient search hit. */
 export const patientResource = defineTemplate(
@@ -40,9 +42,9 @@ export const practitionerResource = defineTemplate(
   'practitionerResource',
   {
     tag: 'fhir-spec',
-    note: 'FHIR R4 Practitioner with the NIK identifier and the IHS number as id',
+    note: 'FHIR R4 Practitioner with the IHS number as id and under nakes-his-number, and the NIK identifier',
     fields: {
-      id: { tag: 'assumed', note: 'that the resource id is the IHS number is unverified for practitioners' },
+      id: { tag: 'assumed', note: "the platform's own sandbox records have the IHS number as id; records other clients created there have UUIDs (#86)" },
       birthDate: { tag: 'assumed', note: 'whether a Practitioner search hit carries birthDate is unverified' },
       gender: { tag: 'assumed', note: 'whether a Practitioner search hit carries gender is unverified' },
     },
@@ -50,7 +52,10 @@ export const practitionerResource = defineTemplate(
   (practitioner: WorldPractitioner): fhir4.Practitioner => ({
     resourceType: 'Practitioner',
     id: practitioner.ihsNumber,
-    identifier: [{ use: 'official', system: NIK_SYSTEM, value: practitioner.nik }],
+    identifier: [
+      { system: PRACTITIONER_IHS_SYSTEM, value: practitioner.ihsNumber },
+      { use: 'official', system: NIK_SYSTEM, value: practitioner.nik },
+    ],
     name: [{ use: 'official', text: practitioner.name }],
     gender: practitioner.gender,
     birthDate: practitioner.birthDate,
