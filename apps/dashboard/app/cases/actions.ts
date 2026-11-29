@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
+import { recordsLeftAtSatusehat, type RecordLeft } from '@/src/cases/case-story';
 import { caseIdSchema, HubError, MAPPING_KINDS, sourceIdSchema } from '@/src/hub/hub-client';
 import { describeIssues } from '@/src/zod-issues';
 import { dashboard } from '@/src/server';
@@ -83,4 +84,14 @@ export async function saveMappingAndReplay(_previous: ActionResult, form: FormDa
     await hub.putMapping({ kind, localCode, source, target, note: mappingNote === '' ? null : mappingNote });
     await hub.replay(caseId, `${kind === 'drugs' ? 'drug' : 'location'} mapping ${localCode} set from the dashboard`);
   });
+}
+
+/**
+ * The records a case's completed steps left at SATUSEHAT, read when the
+ * Abandon… modal opens on a screen that shows the case only as a list row.
+ * Null when the hub knows no such case.
+ */
+export async function readRecordsLeft(caseId: string): Promise<RecordLeft[] | null> {
+  const view = await dashboard().hub.readCase(caseId);
+  return view === null ? null : recordsLeftAtSatusehat(view);
 }

@@ -1,4 +1,4 @@
-import { caseTimeline, whatWasSent, type TimelineEntry } from '@/src/cases/case-story';
+import { caseTimeline, recordsLeftAtSatusehat, whatWasSent, type TimelineEntry } from '@/src/cases/case-story';
 import type { CaseView } from '@/src/hub/hub-client';
 import { jaegerCaseSearchUrl } from '@/src/jaeger';
 import { AbandonButton, MappingFix, ReplayButton } from './case-actions';
@@ -6,7 +6,7 @@ import { ReasonClassBadge, StatusBadge, STEP_LABEL, time } from './labels';
 
 /** The right pane of the Cases screen: one case's header, actions and whole story (#21). */
 export function CaseDetail({ view, othersMissingIt, jaegerUiUrl }: { view: CaseView; othersMissingIt: number; jaegerUiUrl: URL }) {
-  const recordsLeft = view.steps.flatMap((s) => (s.state === 'completed' && s.remote ? [{ step: s.step, ...s.remote }] : []));
+  const recordsLeft = recordsLeftAtSatusehat(view);
   const abandonable = view.status === 'waiting' || view.status === 'dead_lettered';
   return (
     <div>

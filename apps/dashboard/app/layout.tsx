@@ -12,11 +12,11 @@ export const dynamic = 'force-dynamic';
 
 /** The shell: the sidebar with the three screens, ordered by urgency (#21). */
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const { hub, config } = dashboard();
+  const { hub, prometheus } = dashboard();
   const [groups, stalled, breakerNotClosed] = await Promise.all([
     hub.deadLetterSummary(),
     hub.countCases({ stalled: true }),
-    anyBreakerNotClosed(config.prometheusUrl),
+    anyBreakerNotClosed(prometheus),
   ]);
   const deadLettered = groups.reduce((sum, g) => sum + g.count, 0);
   return (
