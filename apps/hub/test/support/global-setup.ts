@@ -1,7 +1,9 @@
 import { DEFAULT_WORLD_PATH, loadWorld } from '@integration-hub/mock-satusehat/world';
+import pg from 'pg';
 import { migrateDatabase } from '../../src/composition-root.js';
 import { loadConfig } from '../../src/config.js';
 import { readRedis } from './redis-contents.js';
+import { TEST_DATABASE_NAME, testDatabaseUrl } from './test-database.js';
 
 /**
  * Vitest global setup. The hub never migrates itself, so the suite runs the
@@ -13,7 +15,9 @@ import { readRedis } from './redis-contents.js';
  * suite fails if one is.
  */
 export default async function setup(): Promise<() => Promise<void>> {
-  const config = loadConfig(process.env);
+  // `vitest.config.ts` points the tests at the same `hub_test` database (see `testDatabaseUrl`).
+  await ensureDatabase(loadConfig(process.env).databaseUrl, TEST_DATABASE_NAME);
+  const config = loadConfig({ ...process.env, DATABASE_URL: testDatabaseUrl(process.env.DATABASE_URL) });
   await migrateDatabase(config);
   return async () => {
     const world = await loadWorld(DEFAULT_WORLD_PATH);
@@ -22,4 +26,16 @@ export default async function setup(): Promise<() => Promise<void>> {
     const leaked = niks.filter((nik) => [...keys, ...values].some((entry) => entry.includes(nik)));
     if (leaked.length > 0) throw new Error(`after the suite, Redis holds ${leaked.length} world NIK(s) in a key or value; it must hold none (#47)`);
   };
+}
+
+/** Creates database `name` on the server `serverUrl` names, unless it is already there. */
+async function ensureDatabase(serverUrl: string, name: string): Promise<void> {
+  const client = new pg.Client({ connectionString: serverUrl });
+  await client.connect();
+  try {
+    const { rowCount } = await client.query('select 1 from pg_database where datname = $1', [name]);
+    if (rowCount === 0) await client.query(`create database ${name}`);
+  } finally {
+    await client.end();
+  }
 }
