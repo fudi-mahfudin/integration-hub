@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { caseTimeline, maskIhsNumber, whatWasSent } from '../src/cases/case-story';
+import { caseTimeline, maskIhsNumber, recordsLeftAtSatusehat, whatWasSent } from '../src/cases/case-story';
 import { attempt, caseView } from './support/cases';
 import { parsedCase as parsed } from './support/parsed';
 
@@ -143,5 +143,12 @@ describe('what was sent', () => {
       { name: 'kfaLevel', value: '93' },
       { name: 'activeIngredients', value: '["91000330"]' },
     ]);
+  });
+});
+
+describe('the records an abandoned case leaves at SATUSEHAT', () => {
+  it("are its completed steps' remote records; a dead-lettered or awaiting step left none", async () => {
+    const view = await parsed(caseView());
+    expect(recordsLeftAtSatusehat(view)).toEqual([{ step: 'create_visit', type: 'Encounter', id: '5f8d2c8e-7a51-4b0e-9a57-0d7c3f1e9b42', version: '1' }]);
   });
 });

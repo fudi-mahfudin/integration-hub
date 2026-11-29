@@ -2,7 +2,7 @@ import type { CaseView, ReasonClass, StepName } from '../hub/hub-client';
 import { reasonClassOf } from './reason-class';
 
 /** A record at SATUSEHAT, by type, id and `meta.versionId`. */
-interface RemoteRecord {
+export interface RemoteRecord {
   type: string;
   id: string;
   version: string | null;
@@ -147,4 +147,14 @@ export function whatWasSent(view: CaseView): SentStep[] {
     })),
     lookupMethods: s.attemptLog.at(-1)?.lookupMethods ?? {},
   }));
+}
+
+/** A record a completed step left at SATUSEHAT, which abandoning the case leaves in place (ADR 0007). */
+export interface RecordLeft extends RemoteRecord {
+  step: StepName;
+}
+
+/** The records `view`'s completed steps left at SATUSEHAT: what the Abandon… modal lists. */
+export function recordsLeftAtSatusehat(view: CaseView): RecordLeft[] {
+  return view.steps.flatMap((s) => (s.state === 'completed' && s.remote ? [{ step: s.step, ...s.remote }] : []));
 }

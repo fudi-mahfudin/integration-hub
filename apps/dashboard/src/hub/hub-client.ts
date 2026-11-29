@@ -131,6 +131,27 @@ const deadLetterGroupsSchema = z.array(z.object({ reason: z.string(), class: rea
 /** One group of `GET /v1/dead-letters/summary`. */
 export type DeadLetterGroup = z.infer<typeof deadLetterGroupsSchema>[number];
 
+/** The divergence classes a reconciliation run reports (docs/api.md), in its order. */
+export const DIVERGENCE_CLASSES = ['REMOTE_MISSING', 'REMOTE_UNEXPECTED', 'REMOTE_DUPLICATE', 'REMOTE_ID_MISMATCH', 'FIELD_MISMATCH'] as const;
+/** What a reconciliation run found different at SATUSEHAT for a case's step. */
+export type DivergenceClass = (typeof DIVERGENCE_CLASSES)[number];
+
+const reconciliationRunSchema = z.object({
+  runId: z.string(),
+  status: z.enum(['queued', 'running', 'completed', 'completed_with_errors', 'failed', 'interrupted']),
+  trigger: z.enum(['operator', 'schedule']),
+  requestedAt: iso,
+  startedAt: iso.nullable(),
+  endedAt: iso.nullable(),
+  error: z.string().nullable(),
+  counts: z.object({ cases: z.number().int(), clean: z.number().int(), divergent: z.number().int(), skipped: z.number().int(), unchecked: z.number().int() }),
+});
+
+/** A reconciliation run without its findings, as `GET /v1/admin/reconciliation/runs` lists it. */
+export type ReconciliationRun = z.infer<typeof reconciliationRunSchema>;
+
+const reconciliationRunsSchema = z.object({ runs: z.array(reconciliationRunSchema) });
+
 const problemSchema = z.object({
   code: z.string(),
   errors: z.array(z.object({ path: z.string(), message: z.string() })).optional(),
@@ -180,6 +201,8 @@ export interface HubClient {
   readCase(caseId: string): Promise<CaseView | null>;
   /** The dead-lettered cases grouped by reason, `replayable` groups first. */
   deadLetterSummary(): Promise<DeadLetterGroup[]>;
+  /** The latest reconciliation run, whatever its status; null before any was requested. */
+  latestReconciliationRun(): Promise<ReconciliationRun | null>;
   /** Resumes a dead-lettered case from its failed step; a HubError `CASE_NOT_DEAD_LETTERED` if it no longer is. */
   replay(caseId: CaseId, note: string | null): Promise<CaseView>;
   /** Ends a waiting or dead-lettered case for good, with the operator's required note (ADR 0007). */
@@ -242,6 +265,7 @@ export function createHubClient(deps: { baseUrl: URL; adminApiKey: string }): Hu
       }
     },
     deadLetterSummary: () => call('GET', 'v1/dead-letters/summary', deadLetterGroupsSchema),
+    latestReconciliationRun: async () => (await call('GET', 'v1/admin/reconciliation/runs?limit=1', reconciliationRunsSchema)).runs[0] ?? null,
     replay: (caseId, note) => call('POST', `${casePath(caseId)}/replay`, caseViewSchema, { note }),
     abandon: (caseId, note) => call('POST', `${casePath(caseId)}/abandon`, caseViewSchema, { note }),
     putMapping: async ({ kind, localCode, source, target, note }) => {

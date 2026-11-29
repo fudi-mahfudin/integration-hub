@@ -2,6 +2,8 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
+import { recordsLeftAtSatusehat, type RecordLeft } from '@/src/cases/case-story';
+import { MAPPING_KIND_LABEL } from '@/src/cases/mapping-fix';
 import { caseIdSchema, HubError, MAPPING_KINDS, sourceIdSchema } from '@/src/hub/hub-client';
 import { describeIssues } from '@/src/zod-issues';
 import { dashboard } from '@/src/server';
@@ -81,6 +83,19 @@ export async function saveMappingAndReplay(_previous: ActionResult, form: FormDa
   const { hub } = dashboard();
   return actOnHub(async () => {
     await hub.putMapping({ kind, localCode, source, target, note: mappingNote === '' ? null : mappingNote });
-    await hub.replay(caseId, `${kind === 'drugs' ? 'drug' : 'location'} mapping ${localCode} set from the dashboard`);
+    await hub.replay(caseId, `${MAPPING_KIND_LABEL[kind]} mapping ${localCode} set from the dashboard`);
   });
+}
+
+/**
+ * The records a case's completed steps left at SATUSEHAT, read when the
+ * Abandon… modal opens on a screen that shows the case only as a list row.
+ * Null when the hub knows no such case (or the id is not one).
+ */
+export async function readRecordsLeft(caseId: string): Promise<RecordLeft[] | null> {
+  // The id comes from the browser: one the page rendered from the hub, checked again here.
+  const parsed = caseIdSchema.safeParse(caseId);
+  if (!parsed.success) return null;
+  const view = await dashboard().hub.readCase(parsed.data);
+  return view === null ? null : recordsLeftAtSatusehat(view);
 }

@@ -1,4 +1,7 @@
-import type { CaseSummary, HubClient } from '../hub/hub-client';
+import type { CaseSummary, HubClient, MappingKind } from '../hub/hub-client';
+
+/** Each mapping kind as an operator reads it: what one mapping maps. */
+export const MAPPING_KIND_LABEL: Record<MappingKind, string> = { drugs: 'drug', locations: 'location' };
 
 /**
  * How many other cases of `c`'s source system are dead-lettered for the same

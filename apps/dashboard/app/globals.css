@@ -61,3 +61,16 @@ h2 { margin:0 0 6px; font-size:18px; } h3 { margin:16px 0 6px; font-size:14px; }
 details { margin:12px 0; }
 .modal { border:none; border-radius:10px; padding:18px; width:520px; max-width:92vw; }
 .modal::backdrop { background:rgba(0,0,0,.35); }
+/* dead-letter */
+.dl-class h3 { display:flex; gap:8px; align-items:center; margin-top:20px; }
+.dl-group { padding:6px 10px; }
+.group-head { padding:4px 0 6px; border-bottom:1px solid var(--line); }
+.dl-group td { border-bottom:none; padding:4px 8px; }
+.dl-group td.check { width:24px; }
+.dl-group td.actions { display:flex; gap:6px; justify-content:flex-end; }
+.selection-bar { position:sticky; bottom:0; display:flex; flex-wrap:wrap; gap:10px; align-items:center; background:#fff; border:1px solid var(--line);
+  border-radius:8px; padding:10px 14px; margin-top:14px; box-shadow:0 -2px 10px rgba(0,0,0,.08); }
+/* status */
+.status-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:0 18px; }
+td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+.breaker-closed { color:var(--done); } .breaker-half_open { color:var(--waiting); font-weight:600; } .breaker-open { color:var(--dead); font-weight:600; }

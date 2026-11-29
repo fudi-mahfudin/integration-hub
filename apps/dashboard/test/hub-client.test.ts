@@ -90,4 +90,23 @@ describe('the hub client: the dashboard server talking to the hub with the admin
     const { client } = await clientFor(() => ({ status: 200, body: groups }));
     expect(await client.deadLetterSummary()).toEqual(groups);
   });
+
+  it('reads the latest reconciliation run, or null before any', async () => {
+    const run = {
+      runId: '3c1d0e4f-0000-4000-8000-000000000001',
+      status: 'completed',
+      trigger: 'schedule',
+      scope: { caseIds: null, since: null },
+      requestedAt: '2026-03-02T02:00:00.000Z',
+      startedAt: '2026-03-02T02:00:00.410Z',
+      endedAt: '2026-03-02T02:00:03.120Z',
+      error: null,
+      counts: { cases: 12, clean: 10, divergent: 1, skipped: 1, unchecked: 0 },
+    };
+    const { client, received } = await clientFor((req) => ({ status: 200, body: { runs: received.length === 1 ? [run] : [] } }));
+
+    expect(await client.latestReconciliationRun()).toMatchObject({ status: 'completed', endedAt: '2026-03-02T02:00:03.120Z', counts: run.counts });
+    expect(await client.latestReconciliationRun()).toBeNull();
+    expect(received[0]?.url).toBe('/v1/admin/reconciliation/runs?limit=1');
+  });
 });
