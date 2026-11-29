@@ -1,4 +1,4 @@
-import { STEP_NAMES, type CaseStatus, type StepName } from '../hub/hub-client';
+import { CASE_STATUSES, DIVERGENCE_CLASSES, STEP_NAMES, type CaseStatus, type DivergenceClass, type StepName } from '../hub/hub-client';
 import type { PrometheusClient, Sample } from '../prometheus';
 
 /*
@@ -82,13 +82,25 @@ export interface CaseGauges {
   stalled: number | null;
   /** How long the longest-dead-lettered case has been, in seconds; 0 when none is. */
   oldestDeadLetterAgeSeconds: number | null;
-  /** The divergences of the latest completed reconciliation run, by class; empty before the hub service is scraped. */
-  divergencesByClass: Record<string, number>;
+}
+
+/**
+ * The latest completed reconciliation run as the hub service's gauges show
+ * it: not always the latest run, which may be queued, running, failed or
+ * interrupted since.
+ */
+export interface CompletedRunGauges {
+  /** When it ended, ISO 8601 UTC. */
+  endedAt: string;
+  /** Its divergences, by class. */
+  divergencesByClass: Partial<Record<DivergenceClass, number>>;
 }
 
 /** Everything the Integration status screen shows from Prometheus. */
 export interface IntegrationStatus {
   cases: CaseGauges;
+  /** Null until a run has completed, or before the hub service is scraped. */
+  lastCompletedRun: CompletedRunGauges | null;
   /** One row per platform API: FHIR, KFA, then the token endpoint. */
   platformApis: PlatformApiStatus[];
   ingest: IngestStatus;
@@ -104,18 +116,26 @@ const measured = (samples: Sample[]) => samples[0]?.value ?? null;
 /** The value of each series by its `label`. */
 const byLabel = (samples: Sample[], label: string) => new Map(samples.flatMap((s) => (s.labels[label] === undefined ? [] : [[s.labels[label], s.value] as const])));
 
-/** Reads `promqlOf(range)` over each window, each series' value by its `label`. */
-async function windowedBy(prometheus: PrometheusClient, promqlOf: (range: string) => string, label: string): Promise<Record<Window, Map<string, number | null>>> {
-  const read = async (range: string) => byLabel(await prometheus.query(promqlOf(range)), label);
-  const [now, hour, day] = await Promise.all([read(WINDOWS.now), read(WINDOWS.hour), read(WINDOWS.day)]);
-  return { now, hour, day };
+/** A number for each window, each given by `valueOf`. */
+const perWindow = (valueOf: (w: Window) => number | null): Windowed => ({ now: valueOf('now'), hour: valueOf('hour'), day: valueOf('day') });
+
+/** The series `promqlOf(range)` gives over each window. */
+async function readWindows(prometheus: PrometheusClient, promqlOf: (range: string) => string): Promise<Record<Window, Sample[]>> {
+  const [now, hour, day] = await Promise.all([WINDOWS.now, WINDOWS.hour, WINDOWS.day].map((range) => prometheus.query(promqlOf(range))));
+  // Promise.all over three queries gives three answers.
+  return { now: now ?? [], hour: hour ?? [], day: day ?? [] };
+}
+
+/** Reads `promqlOf(range)` over each window, each series' value by its `upstream` label. */
+async function windowedByUpstream(prometheus: PrometheusClient, promqlOf: (range: string) => string): Promise<Record<Window, Map<string, number | null>>> {
+  const samples = await readWindows(prometheus, promqlOf);
+  return { now: byLabel(samples.now, 'upstream'), hour: byLabel(samples.hour, 'upstream'), day: byLabel(samples.day, 'upstream') };
 }
 
 /** Reads `promqlOf(range)` over each window, each value taken by `valueOf`. */
 async function windowed(prometheus: PrometheusClient, promqlOf: (range: string) => string, valueOf: (samples: Sample[]) => number | null): Promise<Windowed> {
-  const read = async (range: string) => valueOf(await prometheus.query(promqlOf(range)));
-  const [now, hour, day] = await Promise.all([read(WINDOWS.now), read(WINDOWS.hour), read(WINDOWS.day)]);
-  return { now, hour, day };
+  const samples = await readWindows(prometheus, promqlOf);
+  return perWindow((w) => valueOf(samples[w]));
 }
 
 /** The 95th percentile of histogram `bucket` over a range, per `by` labels. */
@@ -131,8 +151,8 @@ async function readIngest(prometheus: PrometheusClient): Promise<IngestStatus> {
     windowed(prometheus, (r) => `sum(increase(ingest_duplicates_total[${r}]))`, counted),
   ]);
   // Both are counted (0 without series); rates of two scrapes can disagree slightly, so never below 0.
-  const accepted = (w: Window) => Math.max(0, (answered202[w] ?? 0) - (duplicateRate[w] ?? 0));
-  return { acceptedPerSecond: { now: accepted('now'), hour: accepted('hour'), day: accepted('day') }, p95Seconds, rejections, duplicates };
+  const acceptedPerSecond = perWindow((w) => Math.max(0, (answered202[w] ?? 0) - (duplicateRate[w] ?? 0)));
+  return { acceptedPerSecond, p95Seconds, rejections, duplicates };
 }
 
 async function readSteps(prometheus: PrometheusClient): Promise<StepStatus[]> {
@@ -160,21 +180,19 @@ async function readSteps(prometheus: PrometheusClient): Promise<StepStatus[]> {
 async function readPlatformApis(prometheus: PrometheusClient): Promise<PlatformApiStatus[]> {
   const count = (filter: string) => (r: string) => `sum by (upstream) (rate(upstream_request_duration_seconds_count${filter}[${r}]))`;
   const [p95Seconds, all, errors, tooMany, breakerSeries, opens, limiterSeries] = await Promise.all([
-    windowedBy(prometheus, p95('upstream_request_duration_seconds_bucket', ['upstream']), 'upstream'),
-    windowedBy(prometheus, count(''), 'upstream'),
-    windowedBy(prometheus, count('{status_class!~"2xx|429"}'), 'upstream'),
-    windowedBy(prometheus, count('{status_class="429"}'), 'upstream'),
+    windowedByUpstream(prometheus, p95('upstream_request_duration_seconds_bucket', ['upstream'])),
+    windowedByUpstream(prometheus, count('')),
+    windowedByUpstream(prometheus, count('{status_class!~"2xx|429"}')),
+    windowedByUpstream(prometheus, count('{status_class="429"}')),
     prometheus.query('circuit_breaker_state'),
     prometheus.query('sum by (upstream) (increase(circuit_breaker_opens_total[24h]))'),
     prometheus.query('sum by (upstream, instance, mode) (increase(rate_limiter_wait_seconds_count[1m])) > 0'),
   ]);
-  const share = (part: Record<Window, Map<string, number | null>>, api: PlatformApi): Windowed => {
-    const of = (w: Window) => {
+  const share = (part: Record<Window, Map<string, number | null>>, api: PlatformApi): Windowed =>
+    perWindow((w) => {
       const total = all[w].get(api) ?? 0;
       return total > 0 ? (part[w].get(api) ?? 0) / total : null;
-    };
-    return { now: of('now'), hour: of('hour'), day: of('day') };
-  };
+    });
   const workersOf = (series: Sample[], api: PlatformApi) =>
     series.filter((s) => s.labels.upstream === api && s.labels.instance !== undefined).toSorted((a, b) => (a.labels.instance ?? '').localeCompare(b.labels.instance ?? ''));
 
@@ -186,7 +204,7 @@ async function readPlatformApis(prometheus: PrometheusClient): Promise<PlatformA
     }
     return {
       api,
-      p95Seconds: { now: p95Seconds.now.get(api) ?? null, hour: p95Seconds.hour.get(api) ?? null, day: p95Seconds.day.get(api) ?? null },
+      p95Seconds: perWindow((w) => p95Seconds[w].get(api) ?? null),
       errorShare: share(errors, api),
       tooManyRequestsShare: share(tooMany, api),
       breakers: workersOf(breakerSeries, api).flatMap((s) => {
@@ -200,25 +218,33 @@ async function readPlatformApis(prometheus: PrometheusClient): Promise<PlatformA
 }
 
 async function readCaseGauges(prometheus: PrometheusClient): Promise<CaseGauges> {
-  const [cases, stalled, oldest, divergences] = await Promise.all([
+  const [cases, stalled, oldest] = await Promise.all([
     prometheus.query('cases'),
     prometheus.query('cases_stalled'),
     prometheus.query('cases_dead_lettered_oldest_age_seconds'),
-    prometheus.query('reconciliation_divergences'),
   ]);
   const byStatus = byLabel(cases, 'status');
   return {
-    byStatus: {
-      waiting: byStatus.get('waiting') ?? null,
-      active: byStatus.get('active') ?? null,
-      dead_lettered: byStatus.get('dead_lettered') ?? null,
-      completed: byStatus.get('completed') ?? null,
-      abandoned: byStatus.get('abandoned') ?? null,
-    },
+    // A key for every status, from CASE_STATUSES.
+    byStatus: Object.fromEntries(CASE_STATUSES.map((status) => [status, byStatus.get(status) ?? null])) as Record<CaseStatus, number | null>,
     stalled: measured(stalled),
     oldestDeadLetterAgeSeconds: measured(oldest),
-    divergencesByClass: Object.fromEntries([...byLabel(divergences, 'class')].map(([cls, n]) => [cls, n ?? 0])),
   };
+}
+
+const isDivergenceClass = (value: string): value is DivergenceClass => DIVERGENCE_CLASSES.some((c) => c === value);
+
+async function readLastCompletedRun(prometheus: PrometheusClient): Promise<CompletedRunGauges | null> {
+  const [endedAt, divergences] = await Promise.all([
+    prometheus.query('reconciliation_last_completed_timestamp_seconds'),
+    prometheus.query('reconciliation_divergences'),
+  ]);
+  // The hub service shows the timestamp only once a run has completed (docs/api.md, /metrics).
+  const endedSeconds = measured(endedAt);
+  if (endedSeconds === null) return null;
+  const divergencesByClass: Partial<Record<DivergenceClass, number>> = {};
+  for (const [cls, n] of byLabel(divergences, 'class')) if (isDivergenceClass(cls)) divergencesByClass[cls] = n ?? 0;
+  return { endedAt: new Date(endedSeconds * 1000).toISOString(), divergencesByClass };
 }
 
 /**
@@ -226,6 +252,12 @@ async function readCaseGauges(prometheus: PrometheusClient): Promise<CaseGauges>
  * a PrometheusError when Prometheus doesn't answer a query.
  */
 export async function readIntegrationStatus(prometheus: PrometheusClient): Promise<IntegrationStatus> {
-  const [ingest, steps, platformApis, cases] = await Promise.all([readIngest(prometheus), readSteps(prometheus), readPlatformApis(prometheus), readCaseGauges(prometheus)]);
-  return { ingest, steps, platformApis, cases };
+  const [ingest, steps, platformApis, cases, lastCompletedRun] = await Promise.all([
+    readIngest(prometheus),
+    readSteps(prometheus),
+    readPlatformApis(prometheus),
+    readCaseGauges(prometheus),
+    readLastCompletedRun(prometheus),
+  ]);
+  return { ingest, steps, platformApis, cases, lastCompletedRun };
 }

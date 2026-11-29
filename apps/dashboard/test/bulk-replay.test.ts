@@ -30,7 +30,7 @@ describe('bulk replay from the Dead-letter screen', () => {
     hub = await startFakeHub((req) => (req.url.includes('/c2/') ? notDeadLettered : { status: 200, body: caseView() }));
     const client = createHubClient({ baseUrl: hub.baseUrl, adminApiKey: 'k' });
 
-    expect(await replayInSequence(client, ids('c1', 'c2', 'c3'), null)).toEqual({ replayed: 2, noLongerDeadLettered: 1, failed: [] });
+    expect(await replayInSequence(client, ids('c1', 'c2', 'c3'), 'group replay')).toEqual({ replayed: 2, noLongerDeadLettered: 1, failed: [] });
   });
 
   it('any other refusal is reported with its case and does not stop the rest', async () => {
@@ -39,7 +39,7 @@ describe('bulk replay from the Dead-letter screen', () => {
     );
     const client = createHubClient({ baseUrl: hub.baseUrl, adminApiKey: 'k' });
 
-    const outcome = await replayInSequence(client, ids('c1', 'c2'), null);
+    const outcome = await replayInSequence(client, ids('c1', 'c2'), 'group replay');
 
     expect(outcome.replayed).toBe(1);
     expect(outcome.failed).toEqual([{ caseId: 'c1', error: 'the hub answered POST /v1/cases/c1/replay with 404 NOT_FOUND' }]);

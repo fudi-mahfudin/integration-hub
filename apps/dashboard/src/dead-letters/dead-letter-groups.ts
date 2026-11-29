@@ -1,5 +1,11 @@
 import type { CaseSummary, DeadLetterGroup, ReasonClass } from '../hub/hub-client';
 
+/** Since when a dead-lettered case has been: `deadLetteredSince`, which the hub gives every dead-lettered case; its last change otherwise. */
+export function deadLetteredAt(c: CaseSummary): string {
+  return c.deadLetteredSince ?? c.updatedAt;
+}
+
+
 /** The dead-lettered cases of one reason code, oldest dead letter first. */
 export interface ReasonGroup {
   reason: string;
@@ -40,12 +46,12 @@ export function groupDeadLetters(summary: DeadLetterGroup[], deadLettered: CaseS
 
   const groups: ReasonGroup[] = [];
   for (const reason of order) {
-    const cases = (byReason.get(reason) ?? []).toSorted((a, b) => Date.parse(a.deadLetteredSince ?? a.updatedAt) - Date.parse(b.deadLetteredSince ?? b.updatedAt));
+    const cases = (byReason.get(reason) ?? []).toSorted((a, b) => Date.parse(deadLetteredAt(a)) - Date.parse(deadLetteredAt(b)));
     const [oldest] = cases;
     if (oldest === undefined) continue;
     // The hub classes every reason it gives (docs/api.md#dead-letter-reasons); replay is never refused by class.
     const reasonClass = classOf.get(reason) ?? oldest.reasonClass ?? 'replayable';
-    groups.push({ reason, reasonClass, count: cases.length, oldestSince: oldest.deadLetteredSince ?? oldest.updatedAt, cases });
+    groups.push({ reason, reasonClass, count: cases.length, oldestSince: deadLetteredAt(oldest), cases });
   }
   return CLASS_ORDER.map((reasonClass) => ({ reasonClass, groups: groups.filter((g) => g.reasonClass === reasonClass) })).filter((c) => c.groups.length > 0);
 }

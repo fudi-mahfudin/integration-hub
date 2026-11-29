@@ -131,6 +131,11 @@ const deadLetterGroupsSchema = z.array(z.object({ reason: z.string(), class: rea
 /** One group of `GET /v1/dead-letters/summary`. */
 export type DeadLetterGroup = z.infer<typeof deadLetterGroupsSchema>[number];
 
+/** The divergence classes a reconciliation run reports (docs/api.md), in its order. */
+export const DIVERGENCE_CLASSES = ['REMOTE_MISSING', 'REMOTE_UNEXPECTED', 'REMOTE_DUPLICATE', 'REMOTE_ID_MISMATCH', 'FIELD_MISMATCH'] as const;
+/** What a reconciliation run found different at SATUSEHAT for a case's step. */
+export type DivergenceClass = (typeof DIVERGENCE_CLASSES)[number];
+
 const reconciliationRunSchema = z.object({
   runId: z.string(),
   status: z.enum(['queued', 'running', 'completed', 'completed_with_errors', 'failed', 'interrupted']),

@@ -97,12 +97,13 @@ describe('the Integration status screen, read from Prometheus', () => {
     expect(authRow).toMatchObject({ breakers: [], limiterModes: null });
   });
 
-  it("the hub service's gauges: cases by status, stalled, the oldest dead letter's age, and the latest completed run's divergences by class", async () => {
+  it("the hub service's gauges: cases by status, stalled, the oldest dead letter's age, and the latest completed run's divergences by class with when it ended", async () => {
     const status = await statusFrom((q) => {
       if (q.startsWith('cases_stalled')) return scalar(2);
       if (q.startsWith('cases_dead_lettered_oldest_age_seconds')) return scalar(5400);
       if (q.startsWith('cases')) return ['waiting', 'active', 'dead_lettered', 'completed', 'abandoned'].map((s, i) => ({ labels: { status: s }, value: String(i * 10) }));
       if (q.startsWith('reconciliation_divergences')) return [{ labels: { class: 'FIELD_MISMATCH' }, value: '3' }, { labels: { class: 'REMOTE_MISSING' }, value: '0' }];
+      if (q.startsWith('reconciliation_last_completed_timestamp_seconds')) return scalar(1772416803.12);
       return [];
     });
 
@@ -110,8 +111,9 @@ describe('the Integration status screen, read from Prometheus', () => {
       byStatus: { waiting: 0, active: 10, dead_lettered: 20, completed: 30, abandoned: 40 },
       stalled: 2,
       oldestDeadLetterAgeSeconds: 5400,
-      divergencesByClass: { FIELD_MISMATCH: 3, REMOTE_MISSING: 0 },
     });
+    // The divergences are of the latest completed run, which need not be the latest run: they carry when it ended.
+    expect(status.lastCompletedRun).toEqual({ endedAt: '2026-03-02T02:00:03.120Z', divergencesByClass: { FIELD_MISMATCH: 3, REMOTE_MISSING: 0 } });
   });
 
   it("before the hub service is scraped, its gauges are null: unknown, not 0", async () => {
@@ -121,8 +123,8 @@ describe('the Integration status screen, read from Prometheus', () => {
       byStatus: { waiting: null, active: null, dead_lettered: null, completed: null, abandoned: null },
       stalled: null,
       oldestDeadLetterAgeSeconds: null,
-      divergencesByClass: {},
     });
+    expect(status.lastCompletedRun).toBeNull();
   });
 
   it('Prometheus not answering is a PrometheusError naming it', async () => {

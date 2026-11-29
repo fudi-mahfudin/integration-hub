@@ -3,8 +3,9 @@
 import Link from 'next/link';
 import { useEffect, useState, useTransition } from 'react';
 import { age } from '@/src/cases/queues';
-import type { ClassGroup, ReasonGroup } from '@/src/dead-letters/dead-letter-groups';
+import { deadLetteredAt, type ClassGroup, type ReasonGroup } from '@/src/dead-letters/dead-letter-groups';
 import type { CaseSummary, ReasonClass } from '@/src/hub/hub-client';
+import { MAPPING_KIND_LABEL } from '@/src/cases/mapping-fix';
 import { AbandonButton, ReplayButton } from '../cases/case-actions';
 import { ReasonClassBadge, STEP_LABEL } from '../cases/labels';
 import { replayDeadLetters, type BulkReplayResult } from './actions';
@@ -20,10 +21,16 @@ const CONFIRM_FOR_MS = 5_000;
 
 /**
  * A button that acts only on a second click: the first arms it and shows
- * `confirmLabel`; it reverts on its own after 5s.
+ * `confirmLabel`; it reverts on its own after 5s, or when `label` changes.
  */
 function ConfirmButton({ label, confirmLabel, onConfirm, disabled }: { label: string; confirmLabel: string; onConfirm: () => void; disabled: boolean }) {
   const [armed, setArmed] = useState(false);
+  // A changed label (the selection grew or shrank) asks for a fresh first click, so the confirm never shows a stale count.
+  const [armedFor, setArmedFor] = useState(label);
+  if (armedFor !== label) {
+    setArmedFor(label);
+    setArmed(false);
+  }
   useEffect(() => {
     if (!armed) return;
     const revert = setTimeout(() => setArmed(false), CONFIRM_FOR_MS);
@@ -72,7 +79,7 @@ function BulkOutcome({ result }: { result: BulkReplayResult }) {
 /** A dead-lettered case's missing mapping, if any, as an operator reads it. */
 function missingMappingText(c: CaseSummary): string | null {
   if (c.missingMapping === null) return null;
-  return `missing ${c.missingMapping.kind === 'drugs' ? 'drug' : 'location'} mapping ${c.missingMapping.localCode}`;
+  return `missing ${MAPPING_KIND_LABEL[c.missingMapping.kind]} mapping ${c.missingMapping.localCode}`;
 }
 
 /**
@@ -154,7 +161,7 @@ export function DeadLetterBoard({ classes, now }: { classes: ClassGroup[]; now: 
                       </td>
                       <td>{c.source}</td>
                       <td>{c.currentStep === null ? '—' : STEP_LABEL[c.currentStep]}</td>
-                      <td className="mut">{since(c.deadLetteredSince ?? c.updatedAt)}</td>
+                      <td className="mut">{since(deadLetteredAt(c))}</td>
                       <td className="amber small">{missingMappingText(c)}</td>
                       <td className="actions">
                         <ReplayButton caseId={c.caseId} />

@@ -15,8 +15,9 @@ export interface BulkReplayOutcome {
  * (#21): there is no bulk endpoint, so each case is replayed exactly as from
  * the Cases screen. A case that is no longer dead-lettered is counted apart;
  * any other failure is reported with its case, and the rest still go.
+ * `note` says where the replays came from, on each case's timeline.
  */
-export async function replayInSequence(hub: HubClient, caseIds: CaseId[], note: string | null): Promise<BulkReplayOutcome> {
+export async function replayInSequence(hub: HubClient, caseIds: CaseId[], note: string): Promise<BulkReplayOutcome> {
   const outcome: BulkReplayOutcome = { replayed: 0, noLongerDeadLettered: 0, failed: [] };
   for (const caseId of caseIds) {
     try {

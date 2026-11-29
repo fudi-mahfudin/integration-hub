@@ -1,17 +1,14 @@
 import type { ReactNode } from 'react';
 import { age } from '@/src/cases/queues';
-import { CASE_STATUSES, type ReconciliationRun } from '@/src/hub/hub-client';
+import { CASE_STATUSES, DIVERGENCE_CLASSES, type ReconciliationRun } from '@/src/hub/hub-client';
 import { logWarning } from '@/src/log';
 import { PrometheusError } from '@/src/prometheus';
 import { dashboard } from '@/src/server';
-import { readIntegrationStatus, type IntegrationStatus, type Windowed } from '@/src/status/integration-status';
+import { readIntegrationStatus, type CompletedRunGauges, type IntegrationStatus, type Windowed } from '@/src/status/integration-status';
 import { StatusBadge, STEP_LABEL, time } from '../cases/labels';
 
 /** Every request reads Prometheus and the hub afresh. */
 export const dynamic = 'force-dynamic';
-
-/** The divergence classes a reconciliation run reports (docs/api.md), in its order. */
-const DIVERGENCE_CLASSES = ['REMOTE_MISSING', 'REMOTE_UNEXPECTED', 'REMOTE_DUPLICATE', 'REMOTE_ID_MISMATCH', 'FIELD_MISMATCH'];
 
 const dash = '—';
 const seconds = (v: number | null) => (v === null ? dash : v < 1 ? `${Math.round(v * 1000)} ms` : `${v.toFixed(2)} s`);
@@ -93,7 +90,7 @@ function PrometheusTables({ status }: { status: IntegrationStatus }) {
           </tbody>
         </table>
       </Section>
-      <Section title="Platform APIs (upstreams)">
+      <Section title="Platform APIs">
         <table>
           <thead>
             <tr>
@@ -165,7 +162,33 @@ function PrometheusTables({ status }: { status: IntegrationStatus }) {
   );
 }
 
-function ReconciliationSummary({ run, divergencesByClass }: { run: ReconciliationRun | null; divergencesByClass: Record<string, number> | null }) {
+/** The divergences per class of the latest completed run, which the hub service's gauges show. */
+function CompletedRunDivergences({ latest, completed }: { latest: ReconciliationRun; completed: CompletedRunGauges | null | 'unknown' }) {
+  if (completed === 'unknown') return <p className="small mut">Divergences per class are unknown: Prometheus did not answer.</p>;
+  if (completed === null) return <p className="small mut">No run has completed yet, so no divergences are known.</p>;
+  // The gauge holds Unix seconds as a float, so it can round a millisecond off; runs go one at a time, so two never end within a second.
+  const sameRun = latest.endedAt !== null && Math.abs(Date.parse(latest.endedAt) - Date.parse(completed.endedAt)) < 1000;
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>{sameRun ? 'Divergences of this run, by class' : `Divergences of the latest completed run (finished ${time(completed.endedAt)}), by class`}</th>
+          <th className="num">Count</th>
+        </tr>
+      </thead>
+      <tbody>
+        {DIVERGENCE_CLASSES.map((cls) => (
+          <tr key={cls}>
+            <td className="mono">{cls}</td>
+            <td className="num">{count(completed.divergencesByClass[cls] ?? null)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function ReconciliationSummary({ run, completed }: { run: ReconciliationRun | null; completed: CompletedRunGauges | null | 'unknown' }) {
   if (run === null) return <p className="mut">No reconciliation run has been requested yet.</p>;
   const { counts } = run;
   return (
@@ -179,26 +202,7 @@ function ReconciliationSummary({ run, divergencesByClass }: { run: Reconciliatio
         {counts.cases} cases: {counts.clean + counts.divergent} checked ({counts.clean} clean, {counts.divergent} divergent), {counts.skipped} skipped,{' '}
         {counts.unchecked} unchecked
       </p>
-      {divergencesByClass === null ? (
-        <p className="small mut">Divergences per class are unknown: Prometheus did not answer.</p>
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Divergences of the latest completed run, by class</th>
-              <th className="num">Count</th>
-            </tr>
-          </thead>
-          <tbody>
-            {DIVERGENCE_CLASSES.map((cls) => (
-              <tr key={cls}>
-                <td className="mono">{cls}</td>
-                <td className="num">{count(divergencesByClass[cls] ?? null)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <CompletedRunDivergences latest={run} completed={completed} />
     </>
   );
 }
@@ -234,7 +238,7 @@ export default async function StatusPage() {
       <div className="status-grid">
         {status instanceof PrometheusError ? null : <PrometheusTables status={status} />}
         <Section title="Latest reconciliation run">
-          <ReconciliationSummary run={run} divergencesByClass={status instanceof PrometheusError ? null : status.cases.divergencesByClass} />
+          <ReconciliationSummary run={run} completed={status instanceof PrometheusError ? 'unknown' : status.lastCompletedRun} />
         </Section>
       </div>
       <p className="small mut">
