@@ -159,6 +159,17 @@ describe('search', () => {
     expect(body).toMatchObject({ total: 2 });
   });
 
+  it('answers a read of an Encounter id it does not hold 404 no-store, naming the resource, like the sandbox', async () => {
+    const id = crypto.randomUUID();
+    const res = await fhir(mock.baseUrl, token, `Encounter/${id}`);
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({
+      resourceType: 'OperationOutcome',
+      issue: [{ severity: 'error', code: 'no-store', details: { text: 'storage_error' }, diagnostics: `resource not found: Encounter/${id}` }],
+    });
+  });
+
   it('seeded entries last until the next reset', async () => {
     await mock.client.seed({ practitioners: [{ ihsNumber: '19999999999', nik: '1111111111111111', name: 'dr. Seeded', birthDate: '1980-01-01', gender: 'female', role: 'physician' }] });
     expect((await search(`Practitioner?identifier=${NIK}|1111111111111111`)).body).toMatchObject({ total: 1 });

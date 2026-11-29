@@ -10,7 +10,7 @@ const outcomeCodesSchema = z.object({
   ),
 });
 
-/** The issue codes of an OperationOutcome body (e.g. ` (invalid: PAYLOAD_INVALID)`), never its text; empty for any other body. */
+/** The issue codes of an OperationOutcome body (e.g. ` (value: PAYLOAD_INVALID)` from the mock), never its text; empty for any other body. */
 function describeOutcome(body: string): string {
   let value: unknown;
   try {

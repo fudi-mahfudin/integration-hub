@@ -338,7 +338,9 @@ export const PROBES: readonly Probe[] = [
   {
     name: 'invalid-payload',
     templates: ['payloadRejected'],
-    hubReads: ['resourceType', 'issue[].code', 'issue[].details.coding[].code'],
+    // The hub also logs `issue[].details.coding[].code` when an answer has it, but needs
+    // none: it is a mock-only addition the sandbox never sends (#85), so it is not listed.
+    hubReads: ['resourceType', 'issue[].code'],
     expectedStatus: 400,
     // An Encounter with none of its mandatory fields: rejected before anything is stored.
     request: (ctx) => fhirSend(ctx, 'POST', 'Encounter', { resourceType: 'Encounter' }),

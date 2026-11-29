@@ -36,16 +36,17 @@ describe('Encounter create', () => {
     expect(await search.json()).toMatchObject({ total: 2 });
   });
 
-  it('rejects an invalid Encounter with 400 OperationOutcome carrying the code in issue.details.coding', async () => {
+  it('rejects an invalid Encounter with 400 OperationOutcome shaped like the sandbox, carrying the code in issue.details.coding', async () => {
     const res = await fhir(mock.baseUrl, token, 'Encounter', encounter('V-bad', { period: { start: '2026-03-02T08:00:00+07:00' } }));
 
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({
       resourceType: 'OperationOutcome',
+      text: { status: 'generated' },
       issue: [
         {
           severity: 'error',
-          code: 'invalid',
+          code: 'value',
           details: { coding: [{ code: 'PAYLOAD_INVALID' }] },
           expression: ['Encounter.period.start'],
         },

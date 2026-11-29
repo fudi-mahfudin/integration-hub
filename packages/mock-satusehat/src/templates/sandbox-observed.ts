@@ -3,6 +3,11 @@
 
 /** Template export name → the date (`YYYY-MM-DD`) a contract check last passed it. */
 export const SANDBOX_OBSERVED: Readonly<Record<string, string>> = {
-  kfaLookup: '2026-11-28',
-  tokenIssued: '2026-11-28',
+  kfaLookup: '2026-11-29',
+  locationResource: '2026-11-29',
+  notFound: '2026-11-29',
+  patientResource: '2026-11-29',
+  payloadRejected: '2026-11-29',
+  tokenIssued: '2026-11-29',
+  unauthorized: '2026-11-29',
 };

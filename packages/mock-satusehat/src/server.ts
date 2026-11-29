@@ -12,7 +12,8 @@ import { worldEntriesSchema } from './world/world.js';
 const FHIR_BASE = '/fhir-r4/v1';
 const TOKEN_PATH = '/oauth2/v1/accesstoken';
 const KFA_PRODUCTS_PATH = '/kfa-v2/products';
-const FHIR_JSON = 'application/fhir+json';
+/** The media type of every platform answer, FHIR ones included, as the sandbox sends it (#82). */
+const JSON_MEDIA_TYPE = 'application/json';
 const MAX_LOG_LIMIT = 10_000;
 const MAX_HOLD_WAIT_MS = 60_000;
 
@@ -50,8 +51,10 @@ export function buildServer({ platform, log, faults, parking, clock }: ServerDep
   /**
    * Answers a platform request, or lets the fault rule that hits it answer
    * instead, and appends it to the submission log with that rule's id.
+   * Every answer is `application/json`, FHIR ones included: the sandbox
+   * never sends `application/fhir+json` (#82).
    */
-  function platformRoute(contentType: string, read: (req: FastifyRequest) => { requestBody: unknown; pending: PendingRequest }) {
+  function platformRoute(read: (req: FastifyRequest) => { requestBody: unknown; pending: PendingRequest }) {
     return async (req: FastifyRequest, reply: FastifyReply) => {
       const receivedAt = clock().toISOString();
       const { requestBody, pending } = read(req);
@@ -79,7 +82,7 @@ export function buildServer({ platform, log, faults, parking, clock }: ServerDep
         fault: fault?.ruleId ?? null,
         effect: about.effect,
       });
-      if (status !== null) return reply.status(status).type(contentType).headers(headers).send(body);
+      if (status !== null) return reply.status(status).type(JSON_MEDIA_TYPE).headers(headers).send(body);
       reply.hijack();
       if (outcome.kind === 'cut' && outcome.how === 'reset') req.raw.socket.resetAndDestroy();
       else req.raw.socket.destroy();
@@ -170,7 +173,7 @@ export function buildServer({ platform, log, faults, parking, clock }: ServerDep
 
   app.post(
     TOKEN_PATH,
-    platformRoute('application/json', (req) => {
+    platformRoute((req) => {
       const form = new URLSearchParams(typeof req.body === 'string' ? req.body : '');
       const clientId = form.get('client_id');
       const answer = platform.requestToken(queryOf(req).get('grant_type'), clientId, form.get('client_secret'));
@@ -194,7 +197,7 @@ export function buildServer({ platform, log, faults, parking, clock }: ServerDep
 
   app.get(
     `${FHIR_BASE}/:resourceType`,
-    platformRoute(FHIR_JSON, (req) => {
+    platformRoute((req) => {
       const { resourceType } = req.params as { resourceType: string }; // the route has exactly this parameter
       return { pending: authorized(req, resourceType, platform.search(resourceType, queryOf(req))), requestBody: null };
     }),
@@ -202,7 +205,7 @@ export function buildServer({ platform, log, faults, parking, clock }: ServerDep
 
   app.get(
     KFA_PRODUCTS_PATH,
-    platformRoute('application/json', (req) => {
+    platformRoute((req) => {
       // KFA v2 takes the same access token as FHIR (#14).
       return { pending: authorized(req, 'KfaProduct', platform.kfaProduct(queryOf(req))), requestBody: null };
     }),
@@ -210,7 +213,7 @@ export function buildServer({ platform, log, faults, parking, clock }: ServerDep
 
   app.post(
     `${FHIR_BASE}/Encounter`,
-    platformRoute(FHIR_JSON, (req) => {
+    platformRoute((req) => {
       const requestBody = parseJson(req.body);
       return { pending: authorized(req, 'Encounter', platform.createEncounter(requestBody)), requestBody };
     }),
@@ -218,7 +221,7 @@ export function buildServer({ platform, log, faults, parking, clock }: ServerDep
 
   app.put(
     `${FHIR_BASE}/Encounter/:id`,
-    platformRoute(FHIR_JSON, (req) => {
+    platformRoute((req) => {
       const { id } = req.params as { id: string }; // the route has exactly this parameter
       const requestBody = parseJson(req.body);
       return { pending: authorized(req, 'Encounter', platform.updateEncounter(id, requestBody)), requestBody };
@@ -227,7 +230,7 @@ export function buildServer({ platform, log, faults, parking, clock }: ServerDep
 
   app.post(
     `${FHIR_BASE}/MedicationRequest`,
-    platformRoute(FHIR_JSON, (req) => {
+    platformRoute((req) => {
       const requestBody = parseJson(req.body);
       return { pending: authorized(req, 'MedicationRequest', platform.createMedicationRequest(requestBody)), requestBody };
     }),
@@ -235,7 +238,7 @@ export function buildServer({ platform, log, faults, parking, clock }: ServerDep
 
   app.post(
     `${FHIR_BASE}/MedicationDispense`,
-    platformRoute(FHIR_JSON, (req) => {
+    platformRoute((req) => {
       const requestBody = parseJson(req.body);
       return { pending: authorized(req, 'MedicationDispense', platform.createMedicationDispense(requestBody)), requestBody };
     }),
@@ -348,10 +351,12 @@ export function buildServer({ platform, log, faults, parking, clock }: ServerDep
 
   // Every other request is a platform request too, and is logged as a 404.
   app.setNotFoundHandler(
-    platformRoute(FHIR_JSON, (req) => {
-      const resourceType = req.url.startsWith(`${FHIR_BASE}/`) ? (req.url.slice(FHIR_BASE.length + 1).split(/[/?]/)[0] ?? null) : null;
-      const answer = { status: 404, body: templates.notFound(pathOf(req.url)), ...noEffect(resourceType || null) };
-      return { pending: { about: noEffect(resourceType || null), apply: () => answer }, requestBody: parseJson(req.body) };
+    platformRoute((req) => {
+      const path = pathOf(req.url);
+      const fhirTarget = path.startsWith(`${FHIR_BASE}/`) ? path.slice(FHIR_BASE.length + 1) : null;
+      const resourceType = fhirTarget?.split('/')[0] || null;
+      const answer = { status: 404, body: templates.notFound(fhirTarget ?? path), ...noEffect(resourceType) };
+      return { pending: { about: noEffect(resourceType), apply: () => answer }, requestBody: parseJson(req.body) };
     }),
   );
 

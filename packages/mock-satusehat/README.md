@@ -38,7 +38,15 @@ The client credentials are the world's organization (`dev-satusehat-client` / `d
 - `POST /fhir-r4/v1/MedicationDispense`: validated by its own rules (mandatory fields, `+00:00` whenPrepared and whenHandedOver and the floor, a batch with a lot and a plain expiry date not before the floor, `prescription/{org}` and `prescription-item/{org}` identifiers, a quantity in the dispensed product's dose form), and judged against the MedicationRequest named by `authorizingPrescription`. The contained Medication must be an actual product (93) in its catalogue (`KFA_LEVEL_INVALID`). The prescribed product itself, or a 93 derived from the prescribed 92, must have `wasSubstituted: false`; another 93 with exactly the same ingredients must have `wasSubstituted: true` (`SUBSTITUTION_MISMATCH`); other ingredients are `UNSUPPORTED_THERAPEUTIC_SUBSTITUTION`. A substitution needs its type, reason and both responsible practitioners (requester and pharmacist). Then stored like an Encounter. An `authorizingPrescription` or `context` the mock doesn't hold is `400 REFERENCE_NOT_FOUND`. Logged under the visit key of the Encounter in `context`.
 - `GET /kfa-v2/products?identifier=kfa&code={code}` (same token): a product (92 or 93) from the world's KFA catalogue with its `dosage_form`, `product_template` (the 92 of a 93) and `active_ingredients`, or an ingredient (91) with neither; an unknown code is `200 { "total": 0, "result": null }`.
 
+Every answer, FHIR ones included, success and error alike (and the `404` for an unknown path), is sent as `Content-Type: application/json`. The sandbox sends FHIR answers as `application/json`, never `application/fhir+json` (observed by the contract check, run `20261128120120`, #82).
+
 Any other search parameter gets `400`: an unknown search reaching the mock is a hub bug. FHIR calls without a valid token get `401`. Validation failures are `400` OperationOutcomes with the rejection code (`PAYLOAD_INVALID`, `KFA_LEVEL_INVALID`, `UNSUPPORTED_THERAPEUTIC_SUBSTITUTION`, `SUBSTITUTION_MISMATCH` or `REFERENCE_NOT_FOUND`) in `issue.details.coding`.
+
+The error OperationOutcomes are shaped like the sandbox's (contract check run `20261128120120`, #85):
+
+- `400`: `text.status: "generated"`, and one `error`/`value` issue per violation, with `expression` naming the element. **`issue.details.coding` is a mock-only addition.** The sandbox sends none and gives only a rule number at the end of `details.text` (`(RuleNumber: N)`). The mock keeps its own rejection codes there so tests and the hub's log line can read them, and its `details.text` is its own message. The contract check reports the key as mock-only, not as a failure: the hub logs it when present but needs none.
+- `401`: one `error`/`invalid-access-token` issue, `details.text` `Invalid Access Token.`.
+- `404`: one `error`/`no-store` issue, `details.text` `storage_error`, `diagnostics` `resource not found: {type}/{id}` (or the path, for one outside FHIR).
 
 ## Inspection and control API
 

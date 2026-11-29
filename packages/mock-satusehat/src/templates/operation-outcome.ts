@@ -15,6 +15,16 @@ export type RejectionCode =
   | 'PAYLOAD_INVALID'
   | 'REFERENCE_NOT_FOUND';
 
+/**
+ * An OperationOutcome as the sandbox sends it, which R4 does not allow in two
+ * ways (#85): its 400 narrative has a `status` but no `div`, and its 401
+ * issue code `invalid-access-token` is not an R4 issue type.
+ */
+type SandboxOperationOutcome = Omit<fhir4.OperationOutcome, 'text' | 'issue'> & {
+  text?: { status: 'generated' };
+  issue: (Omit<fhir4.OperationOutcomeIssue, 'code'> & { code: fhir4.OperationOutcomeIssue['code'] | 'invalid-access-token' })[];
+};
+
 /** One rule a payload broke. */
 export interface Violation {
   code: RejectionCode;
@@ -24,21 +34,28 @@ export interface Violation {
   message: string;
 }
 
-/** 400 for a payload the mock's validator rejects: one issue per violation. */
+/**
+ * 400 for a payload the mock's validator rejects: one issue per violation,
+ * shaped like the sandbox's (#85). The rejection code in
+ * `issue.details.coding` is a mock-only addition: the sandbox has none, and
+ * gives only a rule number inside `details.text`.
+ */
 export const payloadRejected = defineTemplate(
   'payloadRejected',
   {
-    tag: 'fhir-spec',
-    note: 'FHIR R4 OperationOutcome; rejection codes in issue.details.coding are ours (#9)',
+    tag: 'assumed',
+    note: 'shaped like the sandbox 400 in contract check run 20261128120120: error/value, expression, text.status (#85)',
     fields: {
-      'issue.details.coding': { tag: 'assumed', note: 'the real platform reports rule numbers in its own form' },
+      'issue.details.coding': { tag: 'assumed', note: 'mock-only addition carrying our rejection code (#9); the sandbox sends none (#85)' },
+      'issue.details.text': { tag: 'assumed', note: "the mock's own message; the sandbox's ends with (RuleNumber: N)" },
     },
   },
-  (violations: readonly Violation[]): fhir4.OperationOutcome => ({
+  (violations: readonly Violation[]): SandboxOperationOutcome => ({
     resourceType: 'OperationOutcome',
+    text: { status: 'generated' },
     issue: violations.map((v) => ({
       severity: 'error',
-      code: 'invalid',
+      code: 'value',
       details: { coding: [{ system: MOCK_RULE_SYSTEM, code: v.code }], text: v.message },
       expression: [v.path],
     })),
@@ -66,20 +83,27 @@ export const unsupportedSearch = defineTemplate(
 /** 401 for a FHIR call without a valid (unexpired, unrevoked) access token. */
 export const unauthorized = defineTemplate(
   'unauthorized',
-  { tag: 'assumed', note: 'FHIR R4 OperationOutcome; the real 401 body for a bad token is unverified' },
-  (): fhir4.OperationOutcome => ({
+  {
+    tag: 'assumed',
+    note: 'shaped like the sandbox 401 for a made-up token in contract check run 20261128120120 (#85); not an R4 issue-type code',
+  },
+  (): SandboxOperationOutcome => ({
     resourceType: 'OperationOutcome',
-    issue: [{ severity: 'error', code: 'login', details: { text: 'access token is missing, expired or revoked' } }],
+    issue: [{ severity: 'error', code: 'invalid-access-token', details: { text: 'Invalid Access Token.' } }],
   }),
 );
 
-/** 404 for a path the mock does not serve. */
+/**
+ * 404 for a resource or path the mock does not serve, shaped like the
+ * sandbox's 404 for an Encounter id it does not hold (#85). `target` is the
+ * resource (`Encounter/{id}`), or the path for a request outside FHIR.
+ */
 export const notFound = defineTemplate(
   'notFound',
-  { tag: 'fhir-spec', note: 'FHIR R4 RESTful API: unknown resource or path gives 404 with an OperationOutcome' },
-  (path: string): fhir4.OperationOutcome => ({
+  { tag: 'assumed', note: 'shaped like the sandbox 404 for GET Encounter/{unknown id} in contract check run 20261128120120: no-store, diagnostics (#85)' },
+  (target: string): fhir4.OperationOutcome => ({
     resourceType: 'OperationOutcome',
-    issue: [{ severity: 'error', code: 'not-found', details: { text: `no such resource or path: ${path}` } }],
+    issue: [{ severity: 'error', code: 'no-store', details: { text: 'storage_error' }, diagnostics: `resource not found: ${target}` }],
   }),
 );
 
@@ -112,7 +136,7 @@ export const echoingRejection = defineTemplate(
     issue: [
       {
         severity: 'error',
-        code: 'invalid',
+        code: 'value',
         details: { coding: [{ system: MOCK_RULE_SYSTEM, code: 'PAYLOAD_INVALID' }], text: `rejected by mock fault rule "${ruleId}": ${url}` },
         diagnostics: body,
       },
