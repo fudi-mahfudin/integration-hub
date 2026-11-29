@@ -10,6 +10,7 @@ export const SANDBOX_OBSERVED: Readonly<Record<string, string>> = {
   payloadRejected: '2026-11-29',
   storedCondition: '2026-11-29',
   storedEncounter: '2026-11-29',
+  storedMedicationRequest: '2026-11-29',
   tokenIssued: '2026-11-29',
   unauthorized: '2026-11-29',
 };
