@@ -46,7 +46,7 @@ Abandoning a case leaves the records its completed steps created at SATUSEHAT in
 
 | Risk | Why it is taken |
 |---|---|
-| The diagnosis Condition is found again by searching its `condition/{org}` identifier | SATUSEHAT requires `Encounter.diagnosis` on a `finished` Encounter (rule 10457, seen in contract check run `20261128120120`), so `visit.finished` now carries the visit's ICD-10 diagnosis and a record diagnosis step creates its Condition (ADR 0009). Search-then-create (ADR 0005) assumes the sandbox can search Conditions by identifier; the contract check's `condition-search` probe is what confirms it. Cases closed before this change keep an Encounter with no diagnosis. |
+| Cases closed before migration 0014 keep an Encounter with no diagnosis | SATUSEHAT requires `Encounter.diagnosis` on a `finished` Encounter (rule 10457), so `visit.finished` now carries the visit's ICD-10 diagnosis and a record diagnosis step creates its Condition (ADR 0009); contract check run `20261129041526` confirmed the sandbox creates, searches and references it. Records closed before then are left as they are: source events are immutable, and the hub never received a diagnosis for them. |
 
 ## Commitments
 
