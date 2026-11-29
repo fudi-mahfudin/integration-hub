@@ -92,9 +92,15 @@ verbatim.
   and the probe is `pharmacist-by-ihs-number`.
 - The mock answers the same search, and its practitioner hits carry the
   `nakes-his-number` identifier as the platform records do.
-- Whether the sandbox *accepts* a MedicationDispense with this performer is
-  settled by the contract check's `medication-dispense-create`, which this
-  unblocks.
+- **The sandbox accepts it as the performer.** Contract check 20261129052045
+  passed all 17 requests, `medication-dispense-create` included (201 with
+  `performer[0].actor` = `Practitioner/10001915884`). It ran on this branch
+  merged with #84's unmerged MedicationRequest fix (PR #94), because without
+  that fix the sandbox rejects the MedicationRequest (rules 10031,
+  10348/10349) and the dispense is skipped. That was runs 20261129051943 and
+  20261129051950, on this branch alone. The second was an accidental repeat.
+  Only #94 carries the ledger re-tags of `storedMedicationDispense` and the
+  others, once both are merged and the check is run again.
 
 ## Still open
 
