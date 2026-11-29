@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { bootHub, type BootedHub } from './support/boot-hub.js';
@@ -7,8 +8,10 @@ import { createFreshDatabase, type FreshDatabase } from './support/fresh-databas
 import { awaitRun as awaitRunAt, listRuns, readRun, requestRun, type Run } from './support/reconciliation.js';
 import {
   bootMock,
+  createConditionAtMock,
   createEncounterAtMock,
   createMedicationRequestAtMock,
+  WORLD_DIAGNOSIS,
   WORLD_SOURCE_API_KEY,
   worldEnv,
   worldPrescriptionWritten,
@@ -96,6 +99,90 @@ describe('reconciliation: compares cases at rest with their records at SATUSEHAT
     expect(view).toMatchObject({ status: 'completed', updatedAt: kase.updatedAt });
   });
 
+  it('DELETE of record diagnosis’s Condition → REMOTE_MISSING (#92)', async () => {
+    const kase = await completedCase();
+    const condition = kase.steps[3]?.remote;
+    await mock.client.deleteRecord('Condition', condition?.id ?? '');
+
+    const run = await reconcile([kase.caseId]);
+
+    expect(run.findings).toEqual([
+      expect.objectContaining({
+        kind: 'divergence',
+        class: 'REMOTE_MISSING',
+        step: 'record_diagnosis',
+        resourceType: 'Condition',
+        field: null,
+        snapshot: { expected: condition, found: [] },
+      }),
+    ]);
+  });
+
+  it('a second Condition under the visit’s identifier → REMOTE_DUPLICATE (#92)', async () => {
+    const kase = await completedCase();
+    await createConditionAtMock(mock.baseUrl, kase.steps[0]?.remote?.id ?? '', kase.visitId);
+
+    const run = await reconcile([kase.caseId]);
+
+    expect(run.findings).toEqual([
+      expect.objectContaining({ class: 'REMOTE_DUPLICATE', step: 'record_diagnosis', resourceType: 'Condition', field: null }),
+    ]);
+  });
+
+  it('PATCH of the Condition → FIELD_MISMATCH by field; its subject only as differs: true (#92)', async () => {
+    const kase = await completedCase();
+    const encounterId = kase.steps[0]?.remote?.id;
+    await mock.client.patchRecord('Condition', kase.steps[3]?.remote?.id ?? '', {
+      code: { coding: [{ system: 'http://hl7.org/fhir/sid/icd-10', code: 'J01', display: 'Acute sinusitis' }] },
+      clinicalStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-clinical', code: 'resolved' }] },
+      subject: { reference: 'Patient/P99999999999' },
+      encounter: { reference: 'Encounter/another-encounter' },
+    });
+
+    const run = await reconcile([kase.caseId]);
+
+    expect(run.findings.map((f) => [f.class, f.step, f.resourceType, f.field, f.snapshot])).toEqual([
+      ['FIELD_MISMATCH', 'record_diagnosis', 'Condition', 'code', { expected: WORLD_DIAGNOSIS.code, actual: 'J01' }],
+      ['FIELD_MISMATCH', 'record_diagnosis', 'Condition', 'subject', { differs: true }],
+      ['FIELD_MISMATCH', 'record_diagnosis', 'Condition', 'encounter', { expected: `Encounter/${encounterId}`, actual: 'Encounter/another-encounter' }],
+      ['FIELD_MISMATCH', 'record_diagnosis', 'Condition', 'clinicalStatus', { expected: 'active', actual: 'resolved' }],
+    ]);
+    expect(JSON.stringify(run)).not.toContain('P99999999999');
+  });
+
+  it('a finished Encounter whose diagnosis references another Condition → FIELD_MISMATCH held against update visit (#92)', async () => {
+    const kase = await completedCase();
+    const condition = kase.steps[3]?.remote;
+    await mock.client.patchRecord('Encounter', kase.steps[0]?.remote?.id ?? '', {
+      diagnosis: [{ condition: { reference: 'Condition/another-condition' }, rank: 1 }],
+    });
+
+    const run = await reconcile([kase.caseId]);
+
+    expect(run.findings.map((f) => [f.class, f.step, f.resourceType, f.field, f.snapshot])).toEqual([
+      ['FIELD_MISMATCH', 'update_visit', 'Encounter', 'diagnosis.condition', { expected: `Condition/${condition?.id}`, actual: 'Condition/another-condition' }],
+      ['FIELD_MISMATCH', 'update_visit', 'Encounter', 'meta.versionId', { expected: kase.steps[4]?.remote?.version, actual: '3' }],
+    ]);
+  });
+
+  it('a case closed before diagnoses existed: record diagnosis completed with no Condition expects none (#92, ADR 0009)', async () => {
+    const kase = await completedCase();
+    await mock.client.deleteRecord('Condition', kase.steps[3]?.remote?.id ?? '');
+    // The state migration 0014 leaves such a case in; no request can reach it.
+    const client = new pg.Client({ connectionString: database.url });
+    await client.connect();
+    try {
+      await client.query(`update step set remote_type = null, remote_id = null, remote_version = null where case_id = $1 and name = 'record_diagnosis'`, [kase.caseId]);
+    } finally {
+      await client.end();
+    }
+
+    const run = await reconcile([kase.caseId]);
+
+    expect(run).toMatchObject({ status: 'completed', findings: [] });
+    expect(run.counts).toMatchObject({ cases: 1, clean: 1 });
+  });
+
   it('a record inserted for a step an operator abandoned → REMOTE_UNEXPECTED (ADR 0007)', async () => {
     const visit = worldVisitStarted();
     const prescription = worldPrescriptionWritten(visit.visitId, { item: { drugCode: `UNMAPPED-${crypto.randomUUID()}` } });
@@ -119,6 +206,27 @@ describe('reconciliation: compares cases at rest with their records at SATUSEHAT
     ]);
     // The Encounter its completed create visit left is expected, and there.
     expect(run.counts).toMatchObject({ cases: 1, divergent: 1 });
+  });
+
+  it('a Condition found for an abandoned case’s record diagnosis → REMOTE_UNEXPECTED (#92, ADR 0007)', async () => {
+    const visit = worldVisitStarted();
+    const prescription = worldPrescriptionWritten(visit.visitId, { item: { drugCode: `UNMAPPED-${crypto.randomUUID()}` } });
+    const location = await send(visit);
+    await send(prescription);
+    const deadLettered = await until(location, (v) => v.status === 'dead_lettered');
+    expect((await adminRequest(hub.baseUrl, 'POST', `v1/cases/${deadLettered.caseId}/abandon`, { body: { note: 'wrong drug' } })).status).toBe(200);
+    const plantedId = await createConditionAtMock(mock.baseUrl, deadLettered.steps[0]?.remote?.id ?? '', visit.visitId);
+
+    const run = await reconcile([deadLettered.caseId]);
+
+    expect(run.findings).toEqual([
+      expect.objectContaining({
+        class: 'REMOTE_UNEXPECTED',
+        step: 'record_diagnosis',
+        resourceType: 'Condition',
+        snapshot: { expected: null, found: [{ type: 'Condition', id: plantedId, version: '1' }] },
+      }),
+    ]);
   });
 
   it('a second record under a completed step’s identifier → REMOTE_DUPLICATE', async () => {

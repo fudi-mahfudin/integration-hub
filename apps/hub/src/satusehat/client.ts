@@ -4,7 +4,7 @@ import type { Brand } from '../brand.js';
 import type { PrescriptionId, RemoteId, RemoteIdentifier, VisitId } from '../cases/case-model.js';
 import type { SatusehatConfig } from '../config.js';
 import { SatusehatRequestError, SatusehatResponseError } from './errors.js';
-import { conditionSystem, encounterSystem, KFA_SYSTEM, prescriptionSystem, type FhirResource } from './resources.js';
+import { conditionSystem, encounterSystem, ICD_10_SYSTEM, KFA_SYSTEM, prescriptionSystem, type FhirResource } from './resources.js';
 import type { AttemptCalls, SatusehatTransport } from './transport.js';
 
 /** A SATUSEHAT patient's or practitioner's IHS number. */
@@ -108,7 +108,7 @@ export interface SatusehatClient {
   /**
    * Every Encounter under the visit's business identifier, with the fields
    * reconciliation compares (#39): `status`, `subject`,
-   * `participant.individual` and `location`.
+   * `participant.individual`, `location` and `diagnosis.condition` (#92).
    */
   readEncounters(identifier: VisitIdentifier): Promise<RecordAtSatusehat[]>;
   /**
@@ -123,8 +123,16 @@ export interface SatusehatClient {
    * `performer.actor`, `context`, `authorizingPrescription` and `medication`.
    */
   readMedicationDispenses(identifier: PrescriptionIdentifier): Promise<RecordAtSatusehat[]>;
+  /**
+   * Every Condition under the visit's `condition/{org}` business identifier
+   * (ADR 0009), with the fields reconciliation compares (#92): `code` (the
+   * ICD-10 code), `subject`, `encounter` and `clinicalStatus` (its code).
+   */
+  readConditions(identifier: VisitIdentifier): Promise<RecordAtSatusehat[]>;
 }
 
+/** The code system of a Condition's `clinicalStatus`, as the hub sends it (see `visitConditionResource`). */
+const CONDITION_CLINICAL_SYSTEM = 'http://terminology.hl7.org/CodeSystem/condition-clinical';
 const NIK_SYSTEM = 'https://fhir.kemkes.go.id/id/nik';
 const MOTHER_NIK_SYSTEM = 'https://fhir.kemkes.go.id/id/nik-ibu';
 
@@ -138,6 +146,7 @@ const motherNikMatchSchema = storedRecordSchema.extend({ birthDate: z.string().o
 /** A field reconciliation compares: a value of the wrong shape reads as absent, so it shows as a mismatch rather than failing the check. */
 const lenient = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
 const reference = lenient(z.object({ reference: lenient(z.string()) }));
+const codeableConcept = lenient(z.object({ coding: lenient(z.array(z.object({ system: lenient(z.string()), code: lenient(z.string()) }))) }));
 const comparedRecordSchema = storedRecordSchema.extend({
   status: lenient(z.string()),
   subject: reference,
@@ -148,9 +157,10 @@ const comparedRecordSchema = storedRecordSchema.extend({
   context: reference,
   performer: lenient(z.array(z.object({ actor: reference }))),
   authorizingPrescription: lenient(z.array(z.object({ reference: lenient(z.string()) }))),
-  contained: lenient(
-    z.array(z.object({ id: lenient(z.string()), code: lenient(z.object({ coding: lenient(z.array(z.object({ system: lenient(z.string()), code: lenient(z.string()) }))) })) })),
-  ),
+  contained: lenient(z.array(z.object({ id: lenient(z.string()), code: codeableConcept }))),
+  code: codeableConcept,
+  clinicalStatus: codeableConcept,
+  diagnosis: lenient(z.array(z.object({ condition: reference }))),
 });
 type ComparedRecord = z.infer<typeof comparedRecordSchema>;
 
@@ -301,6 +311,7 @@ export function createSatusehatClient(deps: {
         subject: r.subject?.reference ?? null,
         'participant.individual': r.participant?.[0]?.individual?.reference ?? null,
         location: r.location?.[0]?.location?.reference ?? null,
+        'diagnosis.condition': r.diagnosis?.[0]?.condition?.reference ?? null,
       }))(`${encounterSystem(organizationId)}|${visitId}`),
     readMedicationRequests: ({ organizationId, prescriptionId }) =>
       readRecords('MedicationRequest', (r) => ({
@@ -319,6 +330,13 @@ export function createSatusehatClient(deps: {
         authorizingPrescription: r.authorizingPrescription?.[0]?.reference ?? null,
         medication: medicationKfaCode(r),
       }))(`${prescriptionSystem(organizationId)}|${prescriptionId}`),
+    readConditions: ({ organizationId, visitId }) =>
+      readRecords('Condition', (r) => ({
+        code: r.code?.coding?.find((c) => c.system === ICD_10_SYSTEM)?.code ?? null,
+        subject: r.subject?.reference ?? null,
+        encounter: r.encounter?.reference ?? null,
+        clinicalStatus: r.clinicalStatus?.coding?.find((c) => c.system === CONDITION_CLINICAL_SYSTEM)?.code ?? null,
+      }))(`${conditionSystem(organizationId)}|${visitId}`),
   };
 }
 

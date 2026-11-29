@@ -1,7 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { OrganizationId } from '../auth/source-systems.js';
 import type { CaseId, CaseStatus, PrescriptionId, RemoteId, RemoteIdentifier, StepName, StepState, VisitId } from '../cases/case-model.js';
-import { readCreateVisitPins, readSubmitDispensePins, readSubmitPrescriptionPins } from '../cases/pins.js';
+import { readCreateVisitPins, readRecordDiagnosisPins, readSubmitDispensePins, readSubmitPrescriptionPins } from '../cases/pins.js';
 import type { Clock } from '../clock.js';
 import type { Database } from '../db/database.js';
 import type { Log } from '../observability/log.js';
@@ -44,6 +44,7 @@ interface FoundRecords {
   encounters: RecordAtSatusehat[];
   medicationRequests: RecordAtSatusehat[];
   medicationDispenses: RecordAtSatusehat[];
+  conditions: RecordAtSatusehat[];
 }
 
 /** One finding of a check, before it is stored: a divergence, or why the case went uncompared. */
@@ -224,6 +225,7 @@ export function createReconciler(deps: {
         encounters: await satusehat.readEncounters(visit),
         medicationRequests: prescription ? await satusehat.readMedicationRequests(prescription) : [],
         medicationDispenses: prescription ? await satusehat.readMedicationDispenses(prescription) : [],
+        conditions: await satusehat.readConditions(visit),
       };
     } catch (err) {
       // Cut by `stop()`: the run is interrupted, and this case was never checked.
@@ -386,16 +388,35 @@ function completedRemote(step: StepAtRest): RemoteIdentifier | null {
 }
 
 /**
+ * The Condition a completed record diagnosis stored (#92); null for one in
+ * any other state, and for one migration 0014 marked `completed` with no
+ * remote record: its case was closed before diagnoses existed (ADR 0009), so
+ * it holds no Condition, and its Encounter's `diagnosis` is not compared.
+ * A completed record diagnosis has no other way to lack a remote record.
+ */
+function diagnosisCondition(step: StepAtRest): RemoteIdentifier | null {
+  return step.state === 'completed' ? step.remote : null;
+}
+
+/**
  * The divergences of a case at rest (#39), from what its steps stored and
  * pinned and what the searches found: the Encounter create visit stored
  * (`finished`, at update visit's `meta.versionId`, once update visit
- * completed), the MedicationRequest and the MedicationDispense.
+ * completed, with its `diagnosis` referencing the Condition), the
+ * MedicationRequest, the MedicationDispense, and record diagnosis's Condition (#92).
  */
 function compareCase(atRest: CaseAtRest, found: FoundRecords): Divergence[] {
-  const { create_visit: create, submit_prescription: prescribe, submit_dispense: dispense, update_visit: update } = atRest.steps;
+  const {
+    create_visit: create,
+    submit_prescription: prescribe,
+    submit_dispense: dispense,
+    record_diagnosis: diagnose,
+    update_visit: update,
+  } = atRest.steps;
   const encounter = completedRemote(create);
   const visitPins = encounter ? readCreateVisitPins(create.pins) : null;
   const updated = completedRemote(update);
+  const condition = diagnosisCondition(diagnose);
 
   let expectedEncounter: ExpectedRecord | null = null;
   if (encounter && visitPins) {
@@ -408,8 +429,9 @@ function compareCase(atRest: CaseAtRest, found: FoundRecords): Divergence[] {
         subject: `Patient/${visitPins.patientIhsNumber}`,
         'participant.individual': `Practitioner/${visitPins.practitionerIhsNumber}`,
         location: `Location/${visitPins.locationId}`,
+        ...(updated && condition ? { 'diagnosis.condition': `Condition/${condition.id}` } : {}),
       },
-      fieldSteps: updated ? { status: 'update_visit' } : {},
+      fieldSteps: updated ? { status: 'update_visit', ...(condition ? { 'diagnosis.condition': 'update_visit' } : {}) } : {},
       version: version.version === null ? null : { value: version.version, step: updated ? 'update_visit' : 'create_visit' },
     };
   }
@@ -453,9 +475,27 @@ function compareCase(atRest: CaseAtRest, found: FoundRecords): Divergence[] {
     };
   }
 
+  let expectedCondition: ExpectedRecord | null = null;
+  if (condition && encounter) {
+    const pins = readRecordDiagnosisPins(diagnose.pins);
+    expectedCondition = {
+      step: 'record_diagnosis',
+      remote: condition,
+      fields: {
+        code: pins.diagnosis.code,
+        subject: `Patient/${pins.patientIhsNumber}`,
+        encounter: `Encounter/${encounter.id}`,
+        clinicalStatus: 'active',
+      },
+      fieldSteps: {},
+      version: null,
+    };
+  }
+
   return [
     ...compareResource({ resourceType: 'Encounter', step: 'create_visit', expected: expectedEncounter, found: found.encounters }),
     ...compareResource({ resourceType: 'MedicationRequest', step: 'submit_prescription', expected: expectedRequest, found: found.medicationRequests }),
     ...compareResource({ resourceType: 'MedicationDispense', step: 'submit_dispense', expected: expectedDispense, found: found.medicationDispenses }),
+    ...compareResource({ resourceType: 'Condition', step: 'record_diagnosis', expected: expectedCondition, found: found.conditions }),
   ];
 }

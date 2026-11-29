@@ -375,13 +375,14 @@ A bad field is [`422 VALIDATION_FAILED`](#validation_failed).
 
 The workers also request a run on their own once the last run started longer ago than `RECONCILIATION_INTERVAL_MS` (default 15 min; `0` turns that off). Runs go one at a time across every worker process, under a Postgres advisory lock, and check one case at a time. Their searches share the worker's rate limit and circuit breakers with its steps. A run left `running` by a worker that died is marked `failed` by the next worker to take the lock. A worker that shuts down gracefully stops its run as soon as it holds no step lease: at once when it is idle, else once its attempt in progress ends or is cut at the drain deadline. It marks the run `interrupted`; it is never resumed, and the next run starts fresh.
 
-**What a check expects.** A completed step has exactly one record at SATUSEHAT under its business identifier: the one it stored. Any other step state has none, including an abandoned step (ADR 0007). One search per resource checks it, by `encounter/{org}` for the Encounter and by `prescription/{org}` for the MedicationRequest and the MedicationDispense. That is at most three calls per case. The prescription searches are left out when the case has no prescription. The record found must hold the values the step sent, by field:
+**What a check expects.** A completed step has exactly one record at SATUSEHAT under its business identifier: the one it stored. Any other step state has none, including an abandoned step (ADR 0007). One search per resource checks it, by `encounter/{org}` for the Encounter, by `prescription/{org}` for the MedicationRequest and the MedicationDispense, and by `condition/{org}` for the Condition. That is at most four calls per case. The prescription searches are left out when the case has no prescription. A record diagnosis that migration 0014 marked `completed` with no remote record belongs to a case closed before diagnoses were recorded (ADR 0009): it expects no Condition, and its Encounter's `diagnosis` is not compared. The record found must hold the values the step sent, by field:
 
 | Resource | Fields |
 |---|---|
-| Encounter | `status` (`arrived`, or `finished` once update visit completed), `subject`, `participant.individual`, `location`, and `meta.versionId` against the version the hub stored last |
+| Encounter | `status` (`arrived`, or `finished` once update visit completed), `subject`, `participant.individual`, `location`, `diagnosis.condition` (once update visit completed: the Condition record diagnosis stored), and `meta.versionId` against the version the hub stored last |
 | MedicationRequest | `status` (`completed`), `subject`, `requester`, `encounter`, `medication` (the contained Medication's KFA code) |
 | MedicationDispense | `status` (`completed`), `subject`, `performer.actor`, `context`, `authorizingPrescription`, `medication` |
+| Condition | `code` (the ICD-10 code), `subject`, `encounter`, `clinicalStatus` (`active`) |
 
 **How a check ends.** Each case's check ends one of four ways:
 
