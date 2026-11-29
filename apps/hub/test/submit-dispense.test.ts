@@ -73,6 +73,12 @@ describe('submit dispense: a drug.dispensed becomes a MedicationDispense authori
         {
           resourceType: 'Medication',
           id: 'medication',
+          extension: [
+            {
+              url: 'https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType',
+              valueCodeableConcept: { coding: [{ system: 'http://terminology.kemkes.go.id/CodeSystem/medication-type', code: 'NC', display: 'Non-compound' }] },
+            },
+          ],
           identifier: [{ system: `http://sys-ids.kemkes.go.id/medication/${org}`, use: 'official', value: `${prescription.data.prescriptionId}-ITEM-1` }],
           code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '93000001', display: 'Parasetamol 500 mg Tablet (Fiktif Farma A)' }] },
           status: 'active',
@@ -91,7 +97,8 @@ describe('submit dispense: a drug.dispensed becomes a MedicationDispense authori
       context: { reference: `Encounter/${view.steps[0]?.remote?.id}` },
       performer: [{ actor: PHARMACIST }],
       authorizingPrescription: [{ reference: `MedicationRequest/${view.steps[1]?.remote?.id}` }],
-      quantity: { value: 10, unit: 'Tablet', system: 'http://terminology.kemkes.go.id/CodeSystem/medication-form', code: 'BS066' },
+      // A Tablet (BS066) is counted in tablets (TAB, #84).
+      quantity: { value: 10, unit: 'TAB', system: 'http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm', code: 'TAB' },
       // 08:20 and 08:30:00.900 at +07:00, in UTC, truncated to the second.
       whenPrepared: '2026-03-02T01:20:00+00:00',
       whenHandedOver: '2026-03-02T01:30:00+00:00',

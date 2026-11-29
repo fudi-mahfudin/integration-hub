@@ -7,6 +7,12 @@ const ENCOUNTER_ID = '5f8d2c8e-7a51-4b0e-9a57-0d7c3f1e9b42';
 const MEDICATION_REQUEST_ID = '0b6f6c1e-8a0e-4d55-9b4b-3f1f1d7f2a10';
 const REQUESTER = 'Practitioner/10009000001';
 const PHARMACIST = 'Practitioner/10009000030';
+const ORDERABLE_DRUG_FORM = 'http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm';
+/** The contained Medication's medication type: non-compound (rule 10031). */
+const NON_COMPOUND = {
+  url: 'https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType',
+  valueCodeableConcept: { coding: [{ system: 'http://terminology.kemkes.go.id/CodeSystem/medication-type', code: 'NC', display: 'Non-compound' }] },
+};
 
 /** A MedicationDispense body a test can break field by field. */
 type Draft = Record<string, unknown>;
@@ -19,14 +25,15 @@ const substituted = {
   responsibleParty: [{ reference: REQUESTER }, { reference: PHARMACIST }],
 };
 
-/** A dispense the mock must accept: Paracetamol 500 mg (Fiktif Farma A, 93000001), not a substitution. */
-function validDispense(kfaCode = '93000001', substitution: unknown = { wasSubstituted: false }, doseFormCode = 'BS066'): Draft {
+/** A dispense the mock must accept: Paracetamol 500 mg (Fiktif Farma A, 93000001), non-compound, counted in tablets (TAB), not a substitution. */
+function validDispense(kfaCode = '93000001', substitution: unknown = { wasSubstituted: false }, drugFormCode = 'TAB'): Draft {
   return {
     resourceType: 'MedicationDispense',
     contained: [
       {
         resourceType: 'Medication',
         id: 'medication',
+        extension: [NON_COMPOUND],
         code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: kfaCode, display: 'Parasetamol 500 mg Tablet (Fiktif Farma A)' }] },
         batch: { lotNumber: 'LOT-1', expirationDate: '2027-04-24' },
       },
@@ -41,7 +48,7 @@ function validDispense(kfaCode = '93000001', substitution: unknown = { wasSubsti
     context: { reference: `Encounter/${ENCOUNTER_ID}` },
     performer: [{ actor: { reference: PHARMACIST } }],
     authorizingPrescription: [{ reference: `MedicationRequest/${MEDICATION_REQUEST_ID}` }],
-    quantity: { value: 10, unit: 'Tablet', system: 'http://terminology.kemkes.go.id/CodeSystem/medication-form', code: doseFormCode },
+    quantity: { value: 10, unit: drugFormCode, system: ORDERABLE_DRUG_FORM, code: drugFormCode },
     whenPrepared: '2026-03-02T01:20:00+00:00',
     whenHandedOver: '2026-03-02T01:30:00+00:00',
     substitution,
@@ -113,7 +120,13 @@ describe('MedicationDispense validator', () => {
       withChange(
         (d) =>
           (d.contained = [
-            { resourceType: 'Medication', id: 'medication', code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '93000001' }] }, batch: value },
+            {
+              resourceType: 'Medication',
+              id: 'medication',
+              extension: [NON_COMPOUND],
+              code: { coding: [{ system: 'http://sys-ids.kemkes.go.id/kfa', code: '93000001' }] },
+              batch: value,
+            },
           ]),
       );
     expect(codesAt(batch(undefined))).toEqual([]);
@@ -165,8 +178,22 @@ describe('MedicationDispense validator', () => {
     ]);
   });
 
-  it('needs a positive quantity counted in the dispensed product’s KFA dose form', () => {
-    expect(codesAt(validDispense('93000001', { wasSubstituted: false }, 'BS019'))).toEqual([['PAYLOAD_INVALID', 'MedicationDispense.quantity']]);
-    expect(codesAt(withChange((d) => (d.quantity = { value: 0, unit: 'Tablet', code: 'BS066' })))).toEqual([['PAYLOAD_INVALID', 'MedicationDispense.quantity']]);
+  it('needs a positive quantity counted in the dispensed product’s dose form', () => {
+    expect(codesAt(validDispense('93000001', { wasSubstituted: false }, 'CAP'))).toEqual([['PAYLOAD_INVALID', 'MedicationDispense.quantity']]);
+    expect(codesAt(withChange((d) => (d.quantity = { value: 0, unit: 'TAB', system: ORDERABLE_DRUG_FORM, code: 'TAB' })))).toEqual([
+      ['PAYLOAD_INVALID', 'MedicationDispense.quantity'],
+    ]);
+  });
+
+  it('counts the quantity under v3-orderableDrugForm, not the KFA dose form system (rule 10050)', () => {
+    const kfaForm = withChange(
+      (d) => (d.quantity = { value: 10, unit: 'Tablet', system: 'http://terminology.kemkes.go.id/CodeSystem/medication-form', code: 'BS066' }),
+    );
+    expect(codesAt(kfaForm)).toEqual([['PAYLOAD_INVALID', 'MedicationDispense.quantity']]);
+  });
+
+  it('needs the contained Medication to say its medication type, non-compound (rule 10031)', () => {
+    const noType = withChange((d) => delete ((d.contained as Draft[])[0] as Draft).extension);
+    expect(codesAt(noType)).toEqual([['PAYLOAD_INVALID', 'MedicationDispense.contained.Medication.extension']]);
   });
 });
