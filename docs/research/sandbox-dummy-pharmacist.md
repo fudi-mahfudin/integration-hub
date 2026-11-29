@@ -2,9 +2,10 @@
 
 Why `pharmacist-by-nik` found nobody on the sandbox, and which practitioner
 dispenses there. Read and probed on **2026-11-29**. Following
-`research/sandbox-recording-terms`, this note gives no recorded sandbox
-values. It only uses IHS numbers and NIKs that the docs publish, plus counts
-and shapes. The raw answers are in the git-ignored
+the ruling on branch `research/sandbox-recording-terms` (#4, not yet merged),
+this note gives no recorded identifiers or names. It uses only IHS numbers and
+NIKs that the docs publish, plus counts, shapes, record dates and whether a
+masked name fits the published one. The raw answers are in the git-ignored
 `.recordings/research-86/`, and the contract-check runs are in
 `.recordings/contract/`.
 
@@ -15,8 +16,8 @@ and shapes. The raw answers are in the git-ignored
 | **[PRAC]** | Katalog ReST API > Prerequisites > Practitioner: https://satusehat.kemkes.go.id/platform/docs/id/api-catalogue/onboardings/apis/practitioner/ (portal banner "Versi 7.23") |
 | **[NEW]** | Changelog: https://satusehat.kemkes.go.id/platform/docs/id/whats-new/7/. The navigation lists Versi 1 to 7 only, and the latest entry is 7.23 (02 Apr 2026) |
 | **[MD]** | FHIR > MedicationDispense: https://satusehat.kemkes.go.id/platform/docs/id/fhir/resources/medication-dispense/ |
-| **[PM-FARM]** | Postman "04. Pelayanan - Farmasi", variables as recorded in `research/satusehat-sandbox-test-data` (#14) |
-| **[LIVE]** | 22 read-only GETs against the sandbox Practitioner endpoint with our sandbox credential, plus the six contract-check runs 20261128120120 to 20261129043638 |
+| **[PM-FARM]** | Postman "04. Pelayanan - Farmasi", variables as recorded in #14's note on branch `research/satusehat-sandbox-test-data` (not yet merged) |
+| **[LIVE]** | 20 read-only GETs against the sandbox Practitioner endpoint with our sandbox credential, plus the six contract-check runs 20261128120120 to 20261129043638 |
 
 ## Findings
 
@@ -38,7 +39,7 @@ one NIK search per dummy (`identifier=https://fhir.kemkes.go.id/id/nik|…`):
 | 5 | 26 | All other clients' UUID records |
 | 6 | 2 | Both other clients' UUID records |
 | 8 | 2 | One other client's UUID record, plus the **platform record** `10018452434`. Its masked name fits "dr. Nathalie Tan, Sp.PK.", and it was last updated Nov 2024 |
-| 9 | 1 | Another client's UUID record. Its masked name doesn't fit "Sheila Annisa S.Kep". The platform record `10014058550` is not returned. This is the record our `practitionerNik` has been resolving to |
+| 9 | 1 | Another client's UUID record. Its masked name doesn't fit "Sheila Annisa S.Kep". Our `practitionerNik` has been resolving to this foreign record. The platform record `10014058550` is not returned |
 
 The platform's own records look like this: `id` is the IHS number, with
 identifiers `https://fhir.kemkes.go.id/id/nakes-his-number|{ihs}` and
@@ -63,9 +64,9 @@ sandbox says it is a pharmacist any more. Only the IHS number ties it to row 10.
 | `name=Aditya Pradhana&birthdate=1980-10-10&gender=female` (and `male`) | 200, 0 hits |
 | `name=Aditya&birthdate=1980&gender=female` | 400 `Invalid query`, although [PRAC] documents `YYYY` |
 | `name=Sheila Annisa&birthdate=1980-09-09&gender=female` (row 9) | 200, 0 hits |
-| `identifier=http://sys-ids.kemkes.go.id/practitioner\|10001915884` | 400 `Invalid identifier value` |
+| `identifier=http://sys-ids.kemkes.go.id/practitioner\|10001915884` (and row 9's `10014058550`) | 400 `Invalid identifier value` |
 | `identifier=https://fhir.kemkes.go.id/id/nakes-his-number\|10001915884` | **200, exactly 1 hit: `10001915884`** |
-| `identifier=https://fhir.kemkes.go.id/id/nakes-his-number\|10018452434` | 200, exactly 1 hit |
+| `identifier=https://fhir.kemkes.go.id/id/nakes-his-number\|10018452434` | 200, exactly 1 hit (seen in the terminal; the raw answer was not saved) |
 | `GET Practitioner/10001915884` | 200 |
 
 [PRAC] doesn't document the `nakes-his-number` search. It works because that
