@@ -352,9 +352,11 @@ export function buildServer({ platform, log, faults, parking, clock }: ServerDep
   // Every other request is a platform request too, and is logged as a 404.
   app.setNotFoundHandler(
     platformRoute((req) => {
-      const resourceType = req.url.startsWith(`${FHIR_BASE}/`) ? (req.url.slice(FHIR_BASE.length + 1).split(/[/?]/)[0] ?? null) : null;
-      const answer = { status: 404, body: templates.notFound(pathOf(req.url)), ...noEffect(resourceType || null) };
-      return { pending: { about: noEffect(resourceType || null), apply: () => answer }, requestBody: parseJson(req.body) };
+      const path = pathOf(req.url);
+      const fhirTarget = path.startsWith(`${FHIR_BASE}/`) ? path.slice(FHIR_BASE.length + 1) : null;
+      const resourceType = fhirTarget?.split('/')[0] || null;
+      const answer = { status: 404, body: templates.notFound(fhirTarget ?? path), ...noEffect(resourceType) };
+      return { pending: { about: noEffect(resourceType), apply: () => answer }, requestBody: parseJson(req.body) };
     }),
   );
 

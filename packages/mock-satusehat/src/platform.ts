@@ -327,7 +327,7 @@ export class Platform {
     const held = this.encounters[index];
     const heldIdentifier = held?.identifier?.find((i) => typeof i.system === 'string' && ENCOUNTER_SYSTEM.test(i.system));
     const about = this.updateAbout(id);
-    if (!held) return { status: 404, body: templates.notFound(`/Encounter/${id}`), effect: 'none', ...about };
+    if (!held) return { status: 404, body: templates.notFound(`Encounter/${id}`), effect: 'none', ...about };
 
     const violations = validateEncounter(body, this.world.organization.id);
     const sent = findIdentifier(body, ENCOUNTER_SYSTEM);
@@ -456,7 +456,7 @@ export class Platform {
     const records = this.stored(type);
     const index = records.findIndex((r) => r.id === id);
     const record = records[index];
-    if (!record) return { status: 404, body: templates.notFound(`/${type}/${id}`), ...noEffect(type) };
+    if (!record) return { status: 404, body: templates.notFound(`${type}/${id}`), ...noEffect(type) };
     const about = this.aboutRecord(record);
     records.splice(index, 1);
     return { status: 204, body: null, effect: 'admin', ...about };
@@ -471,7 +471,7 @@ export class Platform {
     const records = this.stored(type);
     const index = records.findIndex((r) => r.id === id);
     const record = records[index];
-    if (!record) return { status: 404, body: templates.notFound(`/${type}/${id}`), ...noEffect(type) };
+    if (!record) return { status: 404, body: templates.notFound(`${type}/${id}`), ...noEffect(type) };
     if (!isRecord(patch) || 'id' in patch || 'resourceType' in patch) {
       return { status: 400, body: { error: `a record patch must be a JSON object without id or resourceType, got ${JSON.stringify(patch)}` }, ...noEffect(type) };
     }

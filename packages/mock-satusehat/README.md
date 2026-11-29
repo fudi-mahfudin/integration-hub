@@ -42,6 +42,12 @@ Every answer, FHIR ones included, success and error alike (and the `404` for an 
 
 Any other search parameter gets `400`: an unknown search reaching the mock is a hub bug. FHIR calls without a valid token get `401`. Validation failures are `400` OperationOutcomes with the rejection code (`PAYLOAD_INVALID`, `KFA_LEVEL_INVALID`, `UNSUPPORTED_THERAPEUTIC_SUBSTITUTION`, `SUBSTITUTION_MISMATCH` or `REFERENCE_NOT_FOUND`) in `issue.details.coding`.
 
+The error OperationOutcomes are shaped like the sandbox's (contract check run `20261128120120`, #85):
+
+- `400`: `text.status: "generated"`, and one `error`/`value` issue per violation, with `expression` naming the element. **`issue.details.coding` is a mock-only addition.** The sandbox sends none and gives only a rule number at the end of `details.text` (`(RuleNumber: N)`). The mock keeps its own rejection codes there so tests and the hub's log line can read them, and its `details.text` is its own message. The contract check reports the key as mock-only, not as a failure: the hub logs it when present but needs none.
+- `401`: one `error`/`invalid-access-token` issue, `details.text` `Invalid Access Token.`.
+- `404`: one `error`/`no-store` issue, `details.text` `storage_error`, `diagnostics` `resource not found: {type}/{id}` (or the path, for one outside FHIR).
+
 ## Inspection and control API
 
 Use it through the typed client, `@integration-hub/mock-satusehat/client`.

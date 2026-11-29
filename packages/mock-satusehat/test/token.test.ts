@@ -32,7 +32,10 @@ describe('token endpoint', () => {
     expect((await fhir(mock.baseUrl, null, patientSearch)).status).toBe(401);
     const bogus = await fhir(mock.baseUrl, 'not-a-token', patientSearch);
     expect(bogus.status).toBe(401);
-    expect(await bogus.json()).toMatchObject({ resourceType: 'OperationOutcome' });
+    expect(await bogus.json()).toMatchObject({
+      resourceType: 'OperationOutcome',
+      issue: [{ severity: 'error', code: 'invalid-access-token', details: { text: 'Invalid Access Token.' } }],
+    });
   });
 
   it('rejects a token once expires_in has passed', async () => {
