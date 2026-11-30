@@ -48,6 +48,11 @@ function readOnly(run: () => PlatformResponse): PendingRequest {
 }
 
 
+/** `f(value)` for a found value, undefined for none. */
+function mapDefined<T, U>(value: T | undefined, f: (found: T) => U): U | undefined {
+  return value === undefined ? undefined : f(value);
+}
+
 /** Settings the platform behaves by. */
 export interface PlatformSettings {
   tokenExpiresInSeconds: number;
@@ -170,6 +175,27 @@ export class Platform {
    */
   search(resourceType: string, params: URLSearchParams): PendingRequest {
     return readOnly(() => this.runSearch(resourceType, params));
+  }
+
+  /**
+   * A FHIR read by id (`GET {type}/{id}`), as the live check's read-back
+   * sends it (#49): a stored record as stored, a world patient or
+   * practitioner by IHS number, a world location by id; anything else 404.
+   */
+  read(resourceType: string, id: string): PendingRequest {
+    return readOnly(() => {
+      const found: fhir4.Resource | undefined = isRecordType(resourceType)
+        ? this.stored(resourceType).find((r) => r.id === id)
+        : resourceType === 'Patient'
+          ? mapDefined(this.world.patients.find((p) => p.ihsNumber === id), (p) => templates.patientResource(p))
+          : resourceType === 'Practitioner'
+            ? mapDefined(this.world.practitioners.find((p) => p.ihsNumber === id), (p) => templates.practitionerResource(p))
+            : resourceType === 'Location'
+              ? mapDefined(this.world.locations.find((l) => l.id === id), (l) => templates.locationResource(l, this.world.organization))
+              : undefined;
+      if (!found) return { status: 404, body: templates.notFound(`${resourceType}/${id}`), ...noEffect(resourceType) };
+      return { status: 200, body: found, ...noEffect(resourceType) };
+    });
   }
 
   private runSearch(resourceType: string, params: URLSearchParams): PlatformResponse {

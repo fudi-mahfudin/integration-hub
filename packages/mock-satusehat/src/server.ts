@@ -204,6 +204,14 @@ export function buildServer({ platform, log, faults, parking, clock }: ServerDep
   );
 
   app.get(
+    `${FHIR_BASE}/:resourceType/:id`,
+    platformRoute((req) => {
+      const { resourceType, id } = req.params as { resourceType: string; id: string }; // the route has exactly these parameters
+      return { pending: authorized(req, resourceType, platform.read(resourceType, id)), requestBody: null };
+    }),
+  );
+
+  app.get(
     KFA_PRODUCTS_PATH,
     platformRoute((req) => {
       // KFA v2 takes the same access token as FHIR (#14).
