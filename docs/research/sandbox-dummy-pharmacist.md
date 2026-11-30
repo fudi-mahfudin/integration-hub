@@ -105,11 +105,10 @@ verbatim.
 
 ## Still open
 
-- **The hub can't resolve this pharmacist.** An event names a practitioner by
-  NIK or by name + birthDate + gender (#6), and the hub needs exactly one hit.
-  Neither lookup finds row 10 on the sandbox, so #49's "dispenser the dummy
-  pharmacist, resolved by NIK" can't run as written. See the PR / #49 for the
-  options.
+- ~~**The hub can't resolve this pharmacist.**~~ Resolved by #98 (PR #99): an
+  event may name a practitioner by `ihsNumber`, which the hub searches under
+  `nakes-his-number`. The Live check (#49) names the dispenser that way, and
+  its run of 2026-11-30 passed L1 to L4.
 - **The prescriber seed is another client's record.** Row 9's only NIK hit is
   not the platform's record. It works because SATUSEHAT accepted it as an
   Encounter participant, but it can change under us. Only row 8's search
