@@ -19,6 +19,8 @@ The sandbox credential `/wizard` writes the git-ignored `.env.live` and `live-se
 | `l1.prescribedKfaCode`, `l1.dispensedKfaCode` | A KFA 92 and a 93 derived from it, Tablet or Kapsul (L4 uses them too) |
 | `l2.prescribedKfaCode`, `l2.dispensedKfaCode` | Two different KFA 93s with exactly the same active ingredients (a substitution) |
 
+The sandbox's Practitioner records carry no `qualification` (#86), so nothing there can show that the prescriber is not a pharmacist. The live check only checks that the prescriber is not the dispenser; choosing a non-pharmacist dummy is up to the seed.
+
 At start-up, before it sends any event, the live check resolves all of these at the sandbox. Each NIK must find exactly one person, L4's name, birthDate and gender must find the same patient as its NIK, and the Location and the KFA products must be as the table says. If any doesn't hold, it refuses (exit 2) and names the seed field. Docker's Postgres and Redis must be running (`pnpm deps:up`).
 
 ## Run
@@ -56,7 +58,7 @@ A case needing a step the hub doesn't have yet is `skipped`.
 - **inconclusive**: the sandbox was unavailable (5xx, 429, timeouts, a cut connection, or a case still retrying when waiting ended), so something went unchecked. It is not a mismatch. Rerun later.
 - **skipped**: see above.
 
-Exit code: 0 pass, 1 fail, 3 inconclusive, 2 refused (nothing sent), 4 crashed.
+Exit code: 0 pass, 1 fail, 3 inconclusive, 2 refused (nothing sent), 4 crashed. A run that crashes after start-up may already have sent events, so it still writes its report and its line here. The cases it judged keep their outcome; the rest are `inconclusive`.
 
 A milestone can't close with an open mismatch unless this file records an explicit, reasoned waiver under **Waivers**.
 

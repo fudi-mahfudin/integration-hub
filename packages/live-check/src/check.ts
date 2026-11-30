@@ -12,6 +12,15 @@ import { renderLedgerLine, renderReport } from './report.js';
 import { createSandboxReads, SandboxUnavailable } from './sandbox-reads.js';
 import { resolveSeed } from './startup.js';
 
+/**
+ * The run crashed after it may have sent events. Its report and its run-log
+ * line were still written, the cases it could not judge `inconclusive`;
+ * `main` exits 4.
+ */
+export class LiveCheckCrashed extends Error {
+  override name = 'LiveCheckCrashed';
+}
+
 /** How one case of a live check ended. */
 export type CaseOutcome = 'pass' | 'fail' | 'skipped' | 'inconclusive';
 
@@ -97,6 +106,8 @@ export async function runLiveCheck(deps: LiveCheckDeps): Promise<LiveCheckResult
   const proxy = await startRecordingProxy(deps.sandbox, join(runDir, 'traffic'));
   let results: CaseResult[] = [];
   let reconciliation: ReconciliationRun | null = null;
+  let crash: unknown = null;
+  let allCases: LiveCase[] = [];
   try {
     const reads = createSandboxReads({ ...deps.sandbox, ...proxy.urls });
     deps.report('resolving the live seed at the sandbox');
@@ -110,44 +121,55 @@ export async function runLiveCheck(deps: LiveCheckDeps): Promise<LiveCheckResult
     }
     if (identities) {
       const cases = liveCases(runId, deps.seed, identities, startedAt);
-      const run = { deps, runDir, proxy, reads };
-      const mainCases = cases.filter((c) => c.name !== 'L3');
-      const delivered = await deliver(run, 'cases', deps.databaseNames.main, mainCases, async (api, views) => {
-        proxy.phase('reconciliation');
-        deps.report('reconciling the cases');
-        reconciliation = await api.reconcile(views.flatMap(({ view }) => (view ? [view.caseId as CaseId] : []))); // ids the hub gave
-      });
-      results = delivered.map(({ liveCase, view, judgement }) => resultOf(liveCase, view, judgement));
-      applyReconciliation(results, reconciliation);
+      allCases = cases;
+      // From here on events may be sent, so the run is recorded however it ends.
+      try {
+        const run = { deps, runDir, proxy, reads };
+        const mainCases = cases.filter((c) => c.name !== 'L3');
+        const delivered = await deliver(run, 'cases', deps.databaseNames.main, mainCases, async (api, views) => {
+          proxy.phase('reconciliation');
+          deps.report('reconciling the cases');
+          reconciliation = await api.reconcile(views.flatMap(({ view }) => (view ? [view.caseId as CaseId] : []))); // ids the hub gave
+        });
+        results = delivered.map(({ liveCase, view, judgement }) => resultOf(liveCase, view, judgement));
+        applyReconciliation(results, reconciliation);
 
-      const l3 = cases.find((c) => c.name === 'L3');
-      const l1 = results.find((r) => r.name === 'L1');
-      if (!l3 || !l1) throw new Error('the live cases must include L1 and L3');
-      if (l1.outcome !== 'pass') {
-        results.push(skippedResult(l3, 'L1 did not pass, so its records are not there for L3 to find'));
-      } else {
-        const l3From = proxy.exchanges().length;
-        const [l3Run] = await deliver(run, 'l3', deps.databaseNames.l3, [l3], async () => {});
-        if (!l3Run) throw new Error('L3 must have been delivered');
-        // Everything since L3's hub started, until it stopped; the live check's own reads are GETs.
-        const sent = proxy.exchanges().slice(l3From).filter((e) => e.api === 'fhir' && e.method !== 'GET');
-        if (sent.length > 0) l3Run.judgement.problems.push(`sent ${sent.length} FHIR write(s) to the sandbox, expected none (search-then-create should find L1’s records)`);
-        const result = resultOf(l3, l3Run.view, l3Run.judgement);
-        for (const step of l3.steps) {
-          if (result.remoteIds[step] !== undefined && result.remoteIds[step] !== l1.remoteIds[step]) result.problems.push(`${step} stored another remote id than L1’s`);
+        const l3 = cases.find((c) => c.name === 'L3');
+        const l1 = results.find((r) => r.name === 'L1');
+        if (!l3 || !l1) throw new Error('the live cases must include L1 and L3');
+        if (l1.outcome !== 'pass') {
+          results.push(skippedResult(l3, 'L1 did not pass, so its records are not there for L3 to find'));
+        } else {
+          const l3From = proxy.exchanges().length;
+          const [l3Run] = await deliver(run, 'l3', deps.databaseNames.l3, [l3], async () => {});
+          if (!l3Run) throw new Error('L3 must have been delivered');
+          // Everything since L3's hub started, until it stopped; the live check's own reads are GETs.
+          const sent = proxy.exchanges().slice(l3From).filter((e) => e.api === 'fhir' && e.method !== 'GET');
+          if (sent.length > 0) l3Run.judgement.problems.push(`sent ${sent.length} FHIR write(s) to the sandbox, expected none (search-then-create should find L1’s records)`);
+          const result = resultOf(l3, l3Run.view, l3Run.judgement);
+          for (const step of l3.steps) {
+            if (result.remoteIds[step] !== undefined && result.remoteIds[step] !== l1.remoteIds[step]) result.problems.push(`${step} stored another remote id than L1’s`);
+          }
+          results.push(finish(result));
         }
-        results.push(finish(result));
+      } catch (err) {
+        crash = err;
       }
-      results.sort((a, b) => a.name.localeCompare(b.name));
     }
   } finally {
     await proxy.close();
   }
 
+  if (crash !== null) {
+    const reason = `the run crashed before this case was judged: ${crash instanceof Error ? crash.message : String(crash)}`;
+    for (const liveCase of allCases.filter((c) => !results.some((r) => r.name === c.name))) results.push({ ...skippedResult(liveCase, reason), outcome: 'inconclusive' });
+  }
+  results.sort((a, b) => a.name.localeCompare(b.name));
   const outcome = results.some((r) => r.outcome === 'fail') ? 'fail' : results.some((r) => r.outcome === 'inconclusive') ? 'inconclusive' : 'pass';
   const ledgerLine = renderLedgerLine({ date: startedAt.toISOString().slice(0, 10), gitSha: deps.gitSha, portalVersion: deps.portalVersion, cases: results });
   await writeFile(join(runDir, 'report.md'), renderReport({ runId, outcome, portalVersion: deps.portalVersion, gitSha: deps.gitSha, cases: results, reconciliation }));
   await appendLedgerLine(deps.ledgerPath, ledgerLine);
+  if (crash !== null) throw new LiveCheckCrashed(`the live check crashed after it may have sent events; its report and run-log line were written (${runDir})`, { cause: crash });
   return { runId, outcome, cases: results, runDir, ledgerLine };
 }
 

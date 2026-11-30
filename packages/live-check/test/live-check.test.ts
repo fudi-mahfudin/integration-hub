@@ -1,7 +1,7 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { runLiveCheck, type LiveCheckDeps } from '../src/check.js';
+import { LiveCheckCrashed, runLiveCheck, type LiveCheckDeps } from '../src/check.js';
 import { loadLiveSeed } from '../src/config.js';
 import { bootStandIn, dropDatabases, writeSeed, type StandIn } from './support/stand-in.js';
 
@@ -123,6 +123,18 @@ describe('a live check', () => {
 
     expect(result.cases.map((c) => [c.outcome, c.problems])).toEqual([['inconclusive', []], ['inconclusive', []], ['skipped', []], ['inconclusive', []]]);
     expect(result.outcome).toBe('inconclusive');
+  });
+
+  it('still records a run that crashed after sending, the cases it could not judge inconclusive', async () => {
+    const deps = await depsFor();
+    // L1, L2 and L4 are delivered; L3's hub can't get a database, so the run crashes there.
+    const crashing = { ...deps, databaseNames: { ...deps.databaseNames, l3: 'Not-A-Database-Name' } };
+
+    await expect(runLiveCheck(crashing)).rejects.toThrow(LiveCheckCrashed);
+
+    expect(await readFile(deps.ledgerPath, 'utf8')).toBe(`${LEDGER_HEAD}| 2026-11-29 | 0123456 | 7.23 | pass | pass | inconclusive | pass |\n`);
+    const report = await readFile(join(deps.recordingsDir, '20261129030405', 'report.md'), 'utf8');
+    expect(report).toContain('the run crashed before this case was judged');
   });
 
   it('refuses before sending any event when a dummy in the seed does not resolve at the sandbox', async () => {

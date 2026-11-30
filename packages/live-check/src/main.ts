@@ -5,7 +5,7 @@
 // Exits 0 on pass, 1 on fail, 3 when inconclusive, 2 when it refused to run, 4 when it crashed.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { runLiveCheck } from './check.js';
+import { LiveCheckCrashed, runLiveCheck } from './check.js';
 import { LiveCheckRefused, loadLiveCheckConfig, loadLiveSeed } from './config.js';
 import { buildHub } from './hub-processes.js';
 
@@ -46,6 +46,11 @@ main().then(
     if (err instanceof LiveCheckRefused) {
       process.stderr.write(`live check refused: ${err.message}\n`);
       process.exit(2);
+    }
+    if (err instanceof LiveCheckCrashed) {
+      const cause = err.cause instanceof Error ? (err.cause.stack ?? err.cause.message) : String(err.cause);
+      process.stderr.write(`live check crashed: ${err.message}\nCommit the run-log line; the cases it could not judge are inconclusive.\n${cause}\n`);
+      process.exit(4);
     }
     process.stderr.write(`live check crashed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`);
     process.exit(4);
