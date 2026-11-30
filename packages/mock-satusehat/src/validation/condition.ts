@@ -7,7 +7,7 @@ import type { RejectionCode, Violation } from '../templates/operation-outcome.js
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/;
 /** No submitted date may be earlier than 03 June 2014. */
 const DATE_FLOOR_MS = Date.parse('2014-06-03T00:00:00+00:00');
-const CONDITION_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/condition\/(\d+)$/;
+const CONDITION_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/condition\/([^/]+)$/;
 const ICD_10_SYSTEM = 'http://hl7.org/fhir/sid/icd-10';
 /** An ICD-10 code as written: a letter, two digits, then optionally a dot and up to four more characters. */
 const ICD_10_CODE = /^[A-Z]\d{2}(\.[0-9A-Z]{1,4})?$/;

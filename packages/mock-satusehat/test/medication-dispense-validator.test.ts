@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { validateMedicationDispense } from '../src/validation/medication-dispense.js';
 import { world } from './support/boot-mock.js';
 
-const ORG = '99000001';
+const ORG = '00000000-0000-4000-8000-000099000001';
 const ENCOUNTER_ID = '5f8d2c8e-7a51-4b0e-9a57-0d7c3f1e9b42';
 const MEDICATION_REQUEST_ID = '0b6f6c1e-8a0e-4d55-9b4b-3f1f1d7f2a10';
 const REQUESTER = 'Practitioner/10009000001';

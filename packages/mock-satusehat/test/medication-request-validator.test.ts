@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { validateMedicationRequest } from '../src/validation/medication-request.js';
 import { world } from './support/boot-mock.js';
 
-const ORG = '99000001';
+const ORG = '00000000-0000-4000-8000-000099000001';
 const ENCOUNTER_ID = '5f8d2c8e-7a51-4b0e-9a57-0d7c3f1e9b42';
 const ORDERABLE_DRUG_FORM = 'http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm';
 const MEDICATION_FORM = 'http://terminology.kemkes.go.id/CodeSystem/medication-form';

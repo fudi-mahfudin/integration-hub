@@ -12,6 +12,7 @@ import { worldEntriesSchema } from './world/world.js';
 const FHIR_BASE = '/fhir-r4/v1';
 const TOKEN_PATH = '/oauth2/v1/accesstoken';
 const KFA_PRODUCTS_PATH = '/kfa-v2/products';
+const KFA_TEMPLATE_PRODUCTS_PATH = '/kfa-v2/products/all';
 /** The media type of every platform answer, FHIR ones included, as the sandbox sends it (#82). */
 const JSON_MEDIA_TYPE = 'application/json';
 const MAX_LOG_LIMIT = 10_000;
@@ -204,11 +205,24 @@ export function buildServer({ platform, log, faults, parking, clock }: ServerDep
   );
 
   app.get(
+    `${FHIR_BASE}/:resourceType/:id`,
+    platformRoute((req) => {
+      const { resourceType, id } = req.params as { resourceType: string; id: string }; // the route has exactly these parameters
+      return { pending: authorized(req, resourceType, platform.read(resourceType, id)), requestBody: null };
+    }),
+  );
+
+  app.get(
     KFA_PRODUCTS_PATH,
     platformRoute((req) => {
       // KFA v2 takes the same access token as FHIR (#14).
       return { pending: authorized(req, 'KfaProduct', platform.kfaProduct(queryOf(req))), requestBody: null };
     }),
+  );
+
+  app.get(
+    KFA_TEMPLATE_PRODUCTS_PATH,
+    platformRoute((req) => ({ pending: authorized(req, 'KfaProduct', platform.kfaTemplateProducts(queryOf(req))), requestBody: null })),
   );
 
   app.post(

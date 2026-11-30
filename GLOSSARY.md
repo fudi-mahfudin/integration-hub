@@ -87,7 +87,7 @@ The hub's record of the source events it rejected at ingest for a visit, keyed b
 _Avoid_: Error log, attempt log (that is a step's record of its attempts), dead letter (that is a step's permanent failure)
 
 **KFA details**:
-What the hub knows about a KFA code: its level, its parent virtual product (for an actual product), its active ingredients as a set of 91 codes, its name and its dose form. Fetched from KFA v2 the first time a code is used and stored, shared by every source system.
+What the hub knows about a KFA code: its level, its parent virtual product (for an actual product), its active ingredients as a set of 91 codes, its name and its dose form. Fetched from KFA v2 the first time a code is used and stored, shared by every source system. KFA v2's lookup by code doesn't answer a virtual product, so a virtual product's details come from the first actual product in its *template listing*.
 _Avoid_: KFA cache (a cache may lose a value; KFA details are kept), KFA mapping (a mapping is the operator's local code → KFA code)
 
 **Drug form**:
@@ -181,6 +181,10 @@ A KFA code level that names a drug by ingredient, strength, and form, without a 
 
 **Actual product (KFA 93)**:
 A KFA code level that names a specific marketed product. Required on a dispense.
+
+**Template listing**:
+KFA v2's list of the actual products derived from one virtual product (`products/all?template_code=`). The hub reads a virtual product's KFA details from it, because KFA v2's lookup by code answers nothing for a virtual product.
+_Avoid_: Children list, product search
 
 **Substitution**:
 A dispense whose actual product is neither the prescribed actual product nor one derived from the prescribed virtual product, but has exactly the same active ingredients, such as a different strength or a different brand. It is flagged as such on the dispense. A dispense with different active ingredients (a therapeutic substitution) is not supported. A dispense of the prescribed actual product, or of one derived from the prescribed virtual product, is *as prescribed*: no substitution.

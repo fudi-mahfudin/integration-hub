@@ -11,7 +11,7 @@ import {
   type BootedMock,
 } from './support/boot-mock.js';
 
-const PRESCRIPTION_SYSTEM = 'http://sys-ids.kemkes.go.id/prescription/99000001';
+const PRESCRIPTION_SYSTEM = 'http://sys-ids.kemkes.go.id/prescription/00000000-0000-4000-8000-000099000001';
 
 describe('MedicationDispense create and search', () => {
   let mock: BootedMock;

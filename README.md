@@ -139,6 +139,10 @@ The Contract check (`pnpm contract:check`, #48) sends the same fixed requests to
 3. **Read the report.** A request **fails** when the status, the media type, `Retry-After`, a value type, `resourceType`, an OperationOutcome issue severity/code, or a key the hub reads differs. It **warns** on a key or a `Location`/`ETag` header only the sandbox sends that the hub doesn't read. Ordering and keys only the mock has are **info**. Exit code: 0 pass, 1 fail, 3 inconclusive (a side gave no answer), 2 refused.
 4. **Commit the tag change.** Each template whose every request passed is re-tagged `sandbox-observed` with the check date in `packages/mock-satusehat/src/templates/sandbox-observed.ts`; a template that failed loses its tag. Commit that file. Raw answers go to the git-ignored `.recordings/contract/<runId>/` and are never committed or shared; only `report.md`, which holds no values, may be shared.
 
+## Live check
+
+The Live check (`pnpm live:check --portal-version=<v>`, #49) runs four fixed fictional cases through the built hub service and a worker against the real SATUSEHAT sandbox, on an empty hub database of its own (`hub_live`), and reads every record back. Run it by hand right after the Contract check, before closing each milestone and after a portal version bump. It refuses to run when `CI` is set. Its setup (the `liveCheck` block of `live-seed.json`), cases, checks and outcomes, and the committed run log, are in [docs/live-checks.md](docs/live-checks.md). Raw traffic goes to the git-ignored `.recordings/live/<runId>/`.
+
 ## Quick start
 
 You need Node 24 (see `.nvmrc`), pnpm 11, and Docker.
@@ -208,7 +212,7 @@ Prometheus scrapes the hub service on port 3000 and workers on 3002 and 3003 eve
 
 `pnpm obs:up` also starts Jaeger (http://localhost:16686), where the hub service and the workers export traces over OTLP (`TRACE_EXPORT_URL`, default `http://localhost:4318/v1/traces`). A visit spans up to four traces, one per source event: each starts at its `POST /v1/events` and its `ingest.accept`, and the attempts of that event's step follow as children, with their SATUSEHAT, KFA, IHS-number and token calls, pg queries and Redis commands under them. Search by the tag `case.id=<case id>` to see all of a case's traces. Every span is redacted before export, like a log line. Sampling is parent-based, at `TRACE_SAMPLE_RATIO` of the traces that start in the hub (default 1; the big run uses 0.05). Jaeger keeps traces in memory, so a restart loses them. Without Jaeger running, the spans are dropped.
 
-The worker loads the mapping seeds at boot: `apps/hub/seed/location-mappings.json` (the simulator's location codes mapped to the world dataset's locations) and `apps/hub/seed/drug-mappings.json` (its local drug codes mapped to the world's KFA codes, plus two entries noted as deliberately wrong for the KFA failure paths). Loading them again changes nothing. KFA details are fetched from KFA v2 the first time a code is used and stored.
+The worker loads the mapping seeds at boot: `apps/hub/seed/location-mappings.json` (the simulator's location codes mapped to the world dataset's locations) and `apps/hub/seed/drug-mappings.json` (its local drug codes mapped to the world's KFA codes, plus three entries noted as deliberately wrong for the KFA failure paths). Loading them again changes nothing. KFA details are fetched from KFA v2 the first time a code is used and stored.
 
 Operators act with the admin API key (`HUB_ADMIN_API_KEY`; the development key `dev-admin-key` is public, and production must set its own): they keep mappings through `PUT`/`DELETE /v1/admin/mappings/...`, which writes the same tables as the seeds, and replay or abandon cases (see [docs/api.md](docs/api.md)). The seeds are loaded at every worker boot, so a seeded code an operator changed through the API is set back to its seed entry when a worker restarts: change the seed file too. A waiting case is flagged `stalled` after `STALLED_AFTER_MS` (default 24h); that changes nothing about it. Reconciliation compares the cases at rest with their records at SATUSEHAT and reports every divergence without changing a case. The workers run it every `RECONCILIATION_INTERVAL_MS` (default 15 min; `0` turns that off), and an operator can request a run through `POST /v1/admin/reconciliation/runs`.
 
@@ -251,10 +255,12 @@ The hub never migrates itself: always run `pnpm migrate` before starting it. At 
 | `packages/bigrun/k6` | The load test's k6 script; `pnpm loadtest` (same package) builds its options from the commitments and judges its summary |
 | `packages/bigrun/src/cacherun` | The Cache run (`pnpm cacherun`, same package): runs the arms, measures them, and judges each IHS-number cache against the bar |
 | `packages/contract-check` | The Contract check (`pnpm contract:check`): the fixed requests, the shape diff, and the re-tagging of passed templates; local-only |
+| `packages/live-check` | The Live check (`pnpm live:check`): the four live cases through the built hub against the sandbox, a recording proxy, and the read-back checks; local-only |
 | `results/bigrun` | Every official big run's report, and `INDEX.md` |
 | `results/k6` | Every official load test's report, and `INDEX.md` |
 | `results/cache` | Every official Cache run's report, and `INDEX.md` |
 | `docs/api.md` | The hub's API contract |
+| `docs/live-checks.md` | The Live check's procedure and its committed, value-free run log |
 | `compose.yaml` | Local infrastructure, and (profile `app`) the mock SATUSEHAT, the hub service, two workers and the one-shot `migrate`, (profile `simulator`) the one-shot source simulator, and (profile `loadtest`) k6, the load test's one-shot load generator; only components from the closed list |
 | `observability` | Prometheus scrape config and the Grafana data source and dashboards, provisioned from committed JSON (Jaeger needs no config) |
 | `.github/workflows/ci.yml` | CI: typecheck, the import-boundary check (`pnpm boundaries`), and the same `pnpm test` against Postgres and Redis service containers; and the big run at 200 visits (`pnpm bigrun --ci`) against the compose stack |

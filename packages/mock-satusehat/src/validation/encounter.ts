@@ -8,7 +8,7 @@ const UTC_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\+00:00$/;
 /** No submitted date may be earlier than 03 June 2014 (banner on every resource page). */
 const DATE_FLOOR = '2014-06-03T00:00:00+00:00';
 const DATE_FLOOR_MS = Date.parse(DATE_FLOOR);
-const ENCOUNTER_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/encounter\/(\d+)$/;
+const ENCOUNTER_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/encounter\/([^/]+)$/;
 
 type Json = Record<string, unknown>;
 

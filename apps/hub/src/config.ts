@@ -190,7 +190,7 @@ type Env = Record<string, string | undefined>;
  * The source system a clean clone runs with. Its key is public: production
  * must set `HUB_SOURCES`.
  */
-const DEV_SOURCES: SourceSystemConfig[] = [{ id: 'simulator', organizationId: '99000001', apiKey: 'dev-source-key' }];
+const DEV_SOURCES: SourceSystemConfig[] = [{ id: 'simulator', organizationId: '00000000-0000-4000-8000-000099000001', apiKey: 'dev-source-key' }];
 
 /** The IHS-number cache pepper a clean clone runs with; public, like `DEV_SOURCES`. */
 const DEV_IHS_CACHE_PEPPER = 'dev-ihs-cache-pepper';
