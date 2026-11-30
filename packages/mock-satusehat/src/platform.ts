@@ -75,9 +75,9 @@ export function isRecordType(type: unknown): type is RecordType {
   return RECORD_TYPES.some((t) => t === type);
 }
 
-const ENCOUNTER_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/encounter\/\d+$/;
-const PRESCRIPTION_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/prescription\/\d+$/;
-const CONDITION_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/condition\/\d+$/;
+const ENCOUNTER_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/encounter\/[^/]+$/;
+const PRESCRIPTION_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/prescription\/[^/]+$/;
+const CONDITION_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/condition\/[^/]+$/;
 
 /** In-memory SATUSEHAT state and behaviour. */
 export class Platform {

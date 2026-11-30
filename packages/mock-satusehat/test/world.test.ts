@@ -22,7 +22,7 @@ describe('world dataset', () => {
 
   it('has at least one location and the organization the hub runs as by default', () => {
     expect(world.locations.length).toBeGreaterThan(0);
-    expect(world.organization.id).toBe('99000001');
+    expect(world.organization.id).toBe('00000000-0000-4000-8000-000099000001');
   });
 
   it('every KFA product names known 91 ingredients, and every 93 derives from a 92 with the same 91 set', () => {

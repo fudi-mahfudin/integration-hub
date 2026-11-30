@@ -77,13 +77,14 @@ export function describe(value: unknown): string {
 
 /**
  * Checks that `identifier` holds exactly one business identifier under
- * `{prefix}{org}` (any organization's), that it is the case organization's,
- * and that it has a value. `path` names the identifier element.
+ * `{prefix}{org}` (any organization's, whatever its id's shape: all digits
+ * in the docs, UUID-shaped on the sandbox), that it is the case
+ * organization's, and that it has a value. `path` names the identifier element.
  */
 export function checkBusinessIdentifier(identifier: unknown, path: string, prefix: string, organizationId: OrganizationId, fail: Fail): void {
   const expectedSystem = `${prefix}${organizationId}`;
   const matching = (nonEmptyArray(identifier) ?? []).filter(
-    (id) => isObject(id) && typeof id.system === 'string' && id.system.startsWith(prefix) && /^\d+$/.test(id.system.slice(prefix.length)),
+    (id) => isObject(id) && typeof id.system === 'string' && id.system.startsWith(prefix) && /^[^/]+$/.test(id.system.slice(prefix.length)),
   );
   const [only] = matching;
   if (matching.length !== 1 || !isObject(only)) return fail(path, `needs exactly one identifier under ${prefix}{org}, got ${matching.length}`);
