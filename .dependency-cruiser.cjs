@@ -39,6 +39,15 @@ module.exports = {
       to: { path: ['^apps/hub/', 'node_modules/@integration-hub/hub/'] },
     },
     {
+      name: 'live-check-is-independent-of-the-hub',
+      comment:
+        'The live check delivers through the built hub as a source system and an operator would (#49): it runs the hub as processes ' +
+        'and reads it only through its public API, so it must not import any hub module.',
+      severity: 'error',
+      from: { path: '^packages/live-check/' },
+      to: { path: ['^apps/hub/', 'node_modules/@integration-hub/hub/'] },
+    },
+    {
       name: 'dashboard-is-independent-of-the-hub',
       comment:
         'The dashboard reads and acts on the hub only through its public HTTP API, with the admin API key held server-side (#21, #50), ' +

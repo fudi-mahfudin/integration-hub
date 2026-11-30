@@ -1,0 +1,22 @@
+{
+  "name": "@integration-hub/live-check",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "live:check": "node --env-file-if-exists=../../.env.live --import tsx src/main.ts"
+  },
+  "dependencies": {
+    "pg": "^8.23.1",
+    "tsx": "^4.23.15",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@integration-hub/mock-satusehat": "workspace:*",
+    "@types/node": "^24.19.2",
+    "@types/pg": "^8.23.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.1"
+  }
+}

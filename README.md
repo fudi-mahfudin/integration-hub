@@ -139,6 +139,10 @@ The Contract check (`pnpm contract:check`, #48) sends the same fixed requests to
 3. **Read the report.** A request **fails** when the status, the media type, `Retry-After`, a value type, `resourceType`, an OperationOutcome issue severity/code, or a key the hub reads differs. It **warns** on a key or a `Location`/`ETag` header only the sandbox sends that the hub doesn't read. Ordering and keys only the mock has are **info**. Exit code: 0 pass, 1 fail, 3 inconclusive (a side gave no answer), 2 refused.
 4. **Commit the tag change.** Each template whose every request passed is re-tagged `sandbox-observed` with the check date in `packages/mock-satusehat/src/templates/sandbox-observed.ts`; a template that failed loses its tag. Commit that file. Raw answers go to the git-ignored `.recordings/contract/<runId>/` and are never committed or shared; only `report.md`, which holds no values, may be shared.
 
+## Live check
+
+The Live check (`pnpm live:check --portal-version=<v>`, #49) runs four fixed fictional cases through the built hub service and a worker against the real SATUSEHAT sandbox, on an empty hub database of its own (`hub_live`), and reads every record back. Run it by hand right after the Contract check, before closing each milestone and after a portal version bump. It refuses to run when `CI` is set. Its setup (the `liveCheck` block of `live-seed.json`), cases, checks and outcomes, and the committed run log, are in [docs/live-checks.md](docs/live-checks.md). Raw traffic goes to the git-ignored `.recordings/live/<runId>/`.
+
 ## Quick start
 
 You need Node 24 (see `.nvmrc`), pnpm 11, and Docker.
@@ -251,10 +255,12 @@ The hub never migrates itself: always run `pnpm migrate` before starting it. At 
 | `packages/bigrun/k6` | The load test's k6 script; `pnpm loadtest` (same package) builds its options from the commitments and judges its summary |
 | `packages/bigrun/src/cacherun` | The Cache run (`pnpm cacherun`, same package): runs the arms, measures them, and judges each IHS-number cache against the bar |
 | `packages/contract-check` | The Contract check (`pnpm contract:check`): the fixed requests, the shape diff, and the re-tagging of passed templates; local-only |
+| `packages/live-check` | The Live check (`pnpm live:check`): the four live cases through the built hub against the sandbox, a recording proxy, and the read-back checks; local-only |
 | `results/bigrun` | Every official big run's report, and `INDEX.md` |
 | `results/k6` | Every official load test's report, and `INDEX.md` |
 | `results/cache` | Every official Cache run's report, and `INDEX.md` |
 | `docs/api.md` | The hub's API contract |
+| `docs/live-checks.md` | The Live check's procedure and its committed, value-free run log |
 | `compose.yaml` | Local infrastructure, and (profile `app`) the mock SATUSEHAT, the hub service, two workers and the one-shot `migrate`, (profile `simulator`) the one-shot source simulator, and (profile `loadtest`) k6, the load test's one-shot load generator; only components from the closed list |
 | `observability` | Prometheus scrape config and the Grafana data source and dashboards, provisioned from committed JSON (Jaeger needs no config) |
 | `.github/workflows/ci.yml` | CI: typecheck, the import-boundary check (`pnpm boundaries`), and the same `pnpm test` against Postgres and Redis service containers; and the big run at 200 visits (`pnpm bigrun --ci`) against the compose stack |

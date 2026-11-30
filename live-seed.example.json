@@ -3,5 +3,25 @@
   "patientNik": "<NIK of an official dummy patient>",
   "practitionerNik": "<NIK of an official dummy practitioner who is not a pharmacist>",
   "pharmacistIhsNumber": "<IHS number of the official dummy pharmacist, 10001915884: on the sandbox it no longer resolves by NIK (docs/research/sandbox-dummy-pharmacist.md)>",
-  "kfaProductCode": "<a KFA 93 product code with a dose form>"
+  "kfaProductCode": "<a KFA 93 product code with a dose form>",
+  "liveCheck": {
+    "l1": {
+      "patientNik": "<NIK of an official dummy patient, for L1 (and L3)>",
+      "prescribedKfaCode": "<a KFA 92 code, Tablet or Kapsul>",
+      "dispensedKfaCode": "<a KFA 93 code derived from it>"
+    },
+    "l2": {
+      "patientNik": "<NIK of another official dummy patient, for L2>",
+      "prescribedKfaCode": "<a KFA 93 code>",
+      "dispensedKfaCode": "<another KFA 93 code with exactly the same active ingredients>"
+    },
+    "l4": {
+      "patient": {
+        "nik": "<NIK of a third official dummy patient, for L4>",
+        "name": "<its name, as the sandbox holds it>",
+        "birthDate": "<its birthDate, YYYY-MM-DD>",
+        "gender": "<male or female>"
+      }
+    }
+  }
 }
