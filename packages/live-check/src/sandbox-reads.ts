@@ -12,6 +12,11 @@ export class SandboxAnswerError extends Error {
   override name = 'SandboxAnswerError';
 }
 
+/** The sandbox answered 429: over its call quota, for now. */
+class OverQuota extends SandboxUnavailable {
+  override name = 'OverQuota';
+}
+
 /** A FHIR resource as read back: its id and the rest unparsed until a check looks at it. */
 export type FhirRecord = { resourceType: string; id: string } & Record<string, unknown>;
 
@@ -63,6 +68,8 @@ export interface SandboxReads {
 const NIK_SYSTEM = 'https://fhir.kemkes.go.id/id/nik';
 const PRACTITIONER_IHS_SYSTEM = 'https://fhir.kemkes.go.id/id/nakes-his-number';
 const CALL_TIMEOUT_MS = 15_000;
+/** How many times a read the sandbox answered 429 (its call quota, #49) is sent again, each after waiting the quota out. */
+const QUOTA_RETRIES = 3;
 /** The least time between two reads of one platform API: within the live-sandbox profile's 5 rps for FHIR and 2 rps for KFA (#13). */
 const MIN_INTERVAL_MS = { fhir: 250, kfa: 500, auth: 0 } as const;
 
@@ -78,8 +85,13 @@ const templateProductsSchema = z.object({
   items: z.object({ data: z.array(z.object({ product_template: kfaRef, active_ingredients: z.array(kfaRef).nullish() })).nullable() }),
 });
 
-/** The live check's reads, sent to `urls` (the recording proxy) with `access`'s credentials. */
-export function createSandboxReads(access: SandboxAccess): SandboxReads {
+/**
+ * The live check's reads, sent to `access`'s bases (the recording proxy) with
+ * its credentials. A read the sandbox answers 429 is sent again after
+ * `quotaWaitMs`, a few times: the sandbox's call quota counts calls over a
+ * window it doesn't name and sends no `Retry-After` (#49).
+ */
+export function createSandboxReads(access: SandboxAccess, quotaWaitMs: number): SandboxReads {
   let token: Promise<string> | undefined;
   const nextAt = { fhir: 0, kfa: 0, auth: 0 };
 
@@ -91,6 +103,17 @@ export function createSandboxReads(access: SandboxAccess): SandboxReads {
 
   /** `what` names the call by method and resource type, never by its path, which may hold an id. */
   const send = async (what: string, url: URL, init: RequestInit): Promise<{ status: number; body: unknown }> => {
+    for (let retry = 0; ; retry++) {
+      try {
+        return await sendOnce(what, url, init);
+      } catch (err) {
+        if (!(err instanceof OverQuota) || retry === QUOTA_RETRIES) throw err;
+        await sleep(quotaWaitMs);
+      }
+    }
+  };
+
+  const sendOnce = async (what: string, url: URL, init: RequestInit): Promise<{ status: number; body: unknown }> => {
     await pace(url.href.startsWith(access.kfaUrl.href) ? 'kfa' : url.href.startsWith(access.authUrl.href) ? 'auth' : 'fhir');
     let res: Response;
     let text: string;
@@ -100,7 +123,8 @@ export function createSandboxReads(access: SandboxAccess): SandboxReads {
     } catch (err) {
       throw new SandboxUnavailable(`${what} got no answer (${err instanceof Error ? err.name : 'unknown error'})`, { cause: err });
     }
-    if (res.status >= 500 || res.status === 429) throw new SandboxUnavailable(`${what} answered ${res.status}`);
+    if (res.status === 429) throw new OverQuota(`${what} answered 429`);
+    if (res.status >= 500) throw new SandboxUnavailable(`${what} answered ${res.status}`);
     let body: unknown;
     try {
       body = JSON.parse(text);

@@ -48,6 +48,7 @@ async function depsFor(overrides: Partial<LiveCheckDeps> = {}): Promise<LiveChec
     ledgerPath,
     clock: () => startedAt,
     settleTimeoutMs: 60_000,
+    quotaWaitMs: 200,
     report: () => {},
     ...overrides,
   };
@@ -123,6 +124,58 @@ describe('a live check', () => {
 
     expect(result.cases.map((c) => [c.outcome, c.problems])).toEqual([['inconclusive', []], ['inconclusive', []], ['skipped', []], ['inconclusive', []]]);
     expect(result.outcome).toBe('inconclusive');
+  });
+
+  it('waits out the sandbox’s call quota and retries a read-back it answered 429', async () => {
+    // Each MedicationDispense GET's first try is over quota; the hub's own reads retry too.
+    await sandbox.client.setFaults({ seed: 1, rules: [{ id: 'over-quota', match: { method: 'GET', resourceType: 'MedicationDispense' }, kind: 'http_429', firstN: 1, params: {} }] });
+
+    const result = await runLiveCheck(await depsFor());
+
+    expect(result.cases.map((c) => [c.name, c.outcome, c.reasons])).toEqual([
+      ['L1', 'pass', []],
+      ['L2', 'pass', []],
+      ['L3', 'pass', []],
+      ['L4', 'pass', []],
+    ]);
+  });
+
+  it('runs reconciliation again after the quota is waited out, when the sandbox left cases unchecked', async () => {
+    const deps = await depsFor();
+    let overQuota: Promise<void> = Promise.resolve();
+    // Once reconciliation starts, the first three tries of each Condition search, every one the hub makes in a run, are over quota.
+    const report = async (line: string) => {
+      if (line === 'reconciling the cases') {
+        overQuota = sandbox.client.setFaults({ seed: 1, rules: [{ id: 'over-quota', match: { method: 'GET', resourceType: 'Condition' }, kind: 'http_429', firstN: 3, params: {} }] });
+        await overQuota;
+      }
+    };
+
+    const result = await runLiveCheck({ ...deps, report });
+    await overQuota;
+
+    expect(result.cases.map((c) => [c.name, c.outcome, c.reasons])).toEqual([
+      ['L1', 'pass', []],
+      ['L2', 'pass', []],
+      ['L3', 'pass', []],
+      ['L4', 'pass', []],
+    ]);
+    const conditionReads = (await sandbox.client.log({ resourceType: 'Condition' })).filter((e) => e.method === 'GET' && e.response.status === 429);
+    expect(conditionReads.length).toBeGreaterThan(0);
+  });
+
+  it('still runs L3 when L1 was delivered but could not be fully checked', async () => {
+    const deps = await depsFor();
+    // Reconciliation's Condition searches stay over quota, so L1, L2 and L4 can't be reconciled; L3 sends no Condition.
+    const report = async (line: string) => {
+      if (line === 'reconciling the cases') {
+        await sandbox.client.setFaults({ seed: 1, rules: [{ id: 'over-quota', match: { method: 'GET', resourceType: 'Condition' }, kind: 'http_429', firstN: 1000, params: {} }] });
+      }
+    };
+
+    const result = await runLiveCheck({ ...deps, report });
+
+    expect(Object.fromEntries(result.cases.map((c) => [c.name, c.outcome]))).toEqual({ L1: 'inconclusive', L2: 'inconclusive', L3: 'pass', L4: 'inconclusive' });
   });
 
   it('still records a run that crashed after sending, the cases it could not judge inconclusive', async () => {

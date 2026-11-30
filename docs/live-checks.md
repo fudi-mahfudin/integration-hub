@@ -46,7 +46,7 @@ All traffic to the sandbox, the hub's and the live check's own, goes through a l
 |---|---|---|
 | L1 happy path | M1 | All five steps; a KFA 92 prescribed, a 93 derived from it dispensed |
 | L2 substitution | M1 | Another 93 with the same active ingredients dispensed: type `G`, reason `OS` |
-| L3 search-then-create hit | M2 | L1's first three events, same visit number, into a fresh hub database: zero new creates, the same remote ids. Not `visit.finished`: update visit would apply a second PUT. Skipped when L1 did not pass |
+| L3 search-then-create hit | M2 | L1's first three events, same visit number, into a fresh hub database: zero new creates, the same remote ids. Not `visit.finished`: update visit would apply a second PUT. Skipped when L1 was not delivered without a problem (an L1 left only unchecked still lets L3 run) |
 | L4 patient fallback | M2 | No NIK: the patient found by name + birthDate + gender |
 
 A case needing a step the hub doesn't have yet is `skipped`.

@@ -81,12 +81,19 @@ export interface LiveCheckDeps {
   clock: () => Date;
   /** How long to wait for the cases to settle before what is unsettled is inconclusive. */
   settleTimeoutMs: number;
-  /** Receives a line of progress now and then. */
-  report: (line: string) => void;
+  /**
+   * How long to wait for the sandbox's call quota to let calls through again,
+   * before a read it answered 429 or a reconciliation it left unchecked is tried again.
+   */
+  quotaWaitMs: number;
+  /** Receives a line of progress now and then; awaited. */
+  report: (line: string) => void | Promise<void>;
 }
 
 const SOURCE_ID = 'live-check';
 const POLL_INTERVAL_MS = 1_000;
+/** How many times a reconciliation run that left cases unchecked is run again. */
+const RECONCILIATION_RERUNS = 2;
 /** Settled: nothing more happens to the case without an operator. */
 const SETTLED = new Set(['completed', 'dead_lettered', 'abandoned']);
 
@@ -109,8 +116,8 @@ export async function runLiveCheck(deps: LiveCheckDeps): Promise<LiveCheckResult
   let crash: unknown = null;
   let allCases: LiveCase[] = [];
   try {
-    const reads = createSandboxReads({ ...deps.sandbox, ...proxy.urls });
-    deps.report('resolving the live seed at the sandbox');
+    const reads = createSandboxReads({ ...deps.sandbox, ...proxy.urls }, deps.quotaWaitMs);
+    await deps.report('resolving the live seed at the sandbox');
     let identities;
     try {
       identities = await resolveSeed(deps.seed, reads);
@@ -128,8 +135,15 @@ export async function runLiveCheck(deps: LiveCheckDeps): Promise<LiveCheckResult
         const mainCases = cases.filter((c) => c.name !== 'L3');
         const delivered = await deliver(run, 'cases', deps.databaseNames.main, mainCases, async (api, views) => {
           proxy.phase('reconciliation');
-          deps.report('reconciling the cases');
-          reconciliation = await api.reconcile(views.flatMap(({ view }) => (view ? [view.caseId as CaseId] : []))); // ids the hub gave
+          await deps.report('reconciling the cases');
+          const caseIds = views.flatMap(({ view }) => (view ? [view.caseId as CaseId] : [])); // ids the hub gave
+          reconciliation = await api.reconcile(caseIds);
+          for (let rerun = 1; rerun <= RECONCILIATION_RERUNS && reconciliation.findings.some((f) => f.kind === 'unchecked'); rerun++) {
+            // Most likely the sandbox's call quota (#49): wait it out and check again.
+            await deps.report(`reconciliation left cases unchecked; running it again in ${Math.round(deps.quotaWaitMs / 1000)}s`);
+            await sleep(deps.quotaWaitMs);
+            reconciliation = await api.reconcile(caseIds);
+          }
         });
         results = delivered.map(({ liveCase, view, judgement }) => resultOf(liveCase, view, judgement));
         applyReconciliation(results, reconciliation);
@@ -137,8 +151,9 @@ export async function runLiveCheck(deps: LiveCheckDeps): Promise<LiveCheckResult
         const l3 = cases.find((c) => c.name === 'L3');
         const l1 = results.find((r) => r.name === 'L1');
         if (!l3 || !l1) throw new Error('the live cases must include L1 and L3');
-        if (l1.outcome !== 'pass') {
-          results.push(skippedResult(l3, 'L1 did not pass, so its records are not there for L3 to find'));
+        // L3 needs L1's records at the sandbox, not L1 fully checked: an L1 the hub completed without a problem will do.
+        if (l1.problems.length > 0 || l1.status !== 'completed') {
+          results.push(skippedResult(l3, 'L1 was not delivered without a problem, so its records are not there for L3 to find'));
         } else {
           const l3From = proxy.exchanges().length;
           const [l3Run] = await deliver(run, 'l3', deps.databaseNames.l3, [l3], async () => {});
@@ -205,7 +220,7 @@ async function deliver(run: Run, phase: 'cases' | 'l3', databaseName: string, ca
     for (const liveCase of cases) {
       for (const event of liveCase.events) caseIds.set(liveCase.name, await api.postEvent(event));
     }
-    deps.report(`sent ${cases.map((c) => c.name).join(', ')}; waiting for them to settle`);
+    await deps.report(`sent ${cases.map((c) => c.name).join(', ')}; waiting for them to settle`);
     const views = await waitToSettle(api, cases, caseIds, deps.settleTimeoutMs);
     const delivered: Delivered[] = cases.map((liveCase) => {
       const view = views.get(liveCase.name) ?? null;
@@ -213,7 +228,7 @@ async function deliver(run: Run, phase: 'cases' | 'l3', databaseName: string, ca
       return { liveCase, view, judgement };
     });
     proxy.phase('readback');
-    deps.report('reading the records back from the sandbox');
+    await deps.report('reading the records back from the sandbox');
     for (const { liveCase, view, judgement } of delivered) {
       if (view && judgement.missingSteps.length === 0) await judgeAtSandbox(liveCase, view, deps.sandbox.organizationId, run.reads, judgement);
     }

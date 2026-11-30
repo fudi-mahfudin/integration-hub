@@ -10,12 +10,16 @@ import { LiveCheckRefused, loadLiveCheckConfig, loadLiveSeed } from './config.js
 import { buildHub } from './hub-processes.js';
 
 const SETTLE_TIMEOUT_MS = 10 * 60_000;
+/** The sandbox's call quota has let calls through again within a minute or so (#49). */
+const QUOTA_WAIT_MS = 75_000;
 
 async function main(): Promise<number> {
   const config = loadLiveCheckConfig(process.env, process.argv.slice(2));
   const seed = await loadLiveSeed(config.liveSeedPath);
   const { stdout } = await promisify(execFile)('git', ['rev-parse', 'HEAD']);
-  const report = (line: string) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
+  const report = (line: string) => {
+    process.stdout.write(`${new Date().toISOString()} ${line}\n`);
+  };
   report('building the hub');
   await buildHub();
   const result = await runLiveCheck({
@@ -25,6 +29,7 @@ async function main(): Promise<number> {
     databaseNames: { main: 'hub_live', l3: 'hub_live_l3' },
     clock: () => new Date(),
     settleTimeoutMs: SETTLE_TIMEOUT_MS,
+    quotaWaitMs: QUOTA_WAIT_MS,
     report,
   });
   process.stdout.write(`\nLive check ${result.runId}: ${result.outcome}\n`);
