@@ -74,3 +74,4 @@ Each run appends one line: date (UTC), commit, portal version, and each case's o
 |---|---|---|---|---|---|---|
 | 2026-11-30 | cadf2a0 | 7.23 | fail | fail | skipped | fail |
 | 2026-11-30 | 324a8a8 | 7.23 | inconclusive | inconclusive | skipped | inconclusive |
+| 2026-11-30 | 1d727ba | 7.23 | inconclusive | inconclusive | skipped | inconclusive |
