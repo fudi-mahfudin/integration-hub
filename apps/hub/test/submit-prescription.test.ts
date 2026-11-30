@@ -161,6 +161,13 @@ describe('submit prescription: a prescription.written becomes a MedicationReques
       { kfaCode: '93999999' },
     ],
     [
+      'maps to a virtual product (92) KFA lists no actual product under',
+      'OBAT-92-TANPA-KFA',
+      'MAPPING_MISSING',
+      'the drug "OBAT-92-TANPA-KFA" maps to KFA 92999999, which KFA does not know',
+      { kfaCode: '92999999' },
+    ],
+    [
       'maps to an ingredient (91)',
       'PCT-ZAT-AKTIF',
       'KFA_LEVEL_INVALID',

@@ -10,8 +10,8 @@ const UTC_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\+00:00$/;
 const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** No submitted date may be earlier than 03 June 2014. */
 const DATE_FLOOR_MS = Date.parse('2014-06-03T00:00:00+00:00');
-const PRESCRIPTION_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/prescription\/(\d+)$/;
-const PRESCRIPTION_ITEM_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/prescription-item\/(\d+)$/;
+const PRESCRIPTION_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/prescription\/([^/]+)$/;
+const PRESCRIPTION_ITEM_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/prescription-item\/([^/]+)$/;
 const KFA_SYSTEM = 'http://sys-ids.kemkes.go.id/kfa';
 const SUBSTITUTION_TYPE_SYSTEM = 'http://terminology.hl7.org/CodeSystem/v3-substanceAdminSubstitution';
 

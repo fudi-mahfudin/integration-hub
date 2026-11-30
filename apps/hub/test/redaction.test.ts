@@ -20,7 +20,7 @@ describe('redaction', () => {
 
   it('keeps organization and location ids, KFA and local drug codes, remote identifiers, case ids and error codes', () => {
     const kept = {
-      organizationId: '99000001',
+      organizationId: '00000000-0000-4000-8000-000099000001',
       locationId: '77ba0b34-3f32-4c56-816f-e9af07ad4d01',
       kfaCode: '93000001',
       drugCode: 'PCT500-FFA',

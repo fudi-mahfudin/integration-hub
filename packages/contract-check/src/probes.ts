@@ -12,8 +12,12 @@ import type { Target } from './target.js';
 /** What later requests take from earlier answers on the same side. */
 export interface Learned {
   token: string;
-  /** The probed KFA product: its dose form goes in `Medication.form`, its drug form counts the quantities (#84). */
-  kfa: { code: string; display: string; doseForm: { code: string; display: string }; drugForm: string };
+  /**
+   * The probed KFA product: its dose form goes in `Medication.form`, its drug
+   * form counts the quantities (#84); `parent92` is the virtual product it
+   * derives from, whose lookup and template listing are probed (#100).
+   */
+  kfa: { code: string; display: string; doseForm: { code: string; display: string }; drugForm: string; parent92: string };
   patient: string;
   practitioner: string;
   pharmacist: string;
@@ -187,6 +191,7 @@ const kfaLookupSchema = z.object({
     kfa_code: z.string().min(1),
     name: z.string().min(1),
     dosage_form: z.object({ code: z.string().min(1), name: z.string().min(1) }),
+    product_template: z.object({ kfa_code: z.string().min(1) }),
   }),
 });
 
@@ -227,7 +232,43 @@ export const PROBES: readonly Probe[] = [
           `KFA ${result.kfa_code} has dose form ${doseForm.code} ("${doseForm.display}"), which has no v3-orderableDrugForm code; expected one of ${Object.keys(DRUG_FORM_OF_DOSE_FORM).join(', ')}`,
         );
       }
-      ctx.learned.kfa = { code: result.kfa_code, display: result.name, doseForm, drugForm };
+      ctx.learned.kfa = { code: result.kfa_code, display: result.name, doseForm, drugForm, parent92: result.product_template.kfa_code };
+    },
+  },
+  {
+    // The lookup by code answers no result for a virtual product (92) on the sandbox (#100).
+    name: 'kfa-virtual-product',
+    templates: ['kfaLookup'],
+    hubReads: ['result'],
+    expectedStatus: 200,
+    request: (ctx) => {
+      const auth = bearer(ctx);
+      const need = needs(ctx, 'kfa');
+      if (!auth || !need) return undefined;
+      const query = new URLSearchParams({ identifier: 'kfa', code: need.kfa.parent92 });
+      return { method: 'GET', url: new URL(`products?${query}`, ctx.target.kfaUrl), headers: { ...auth, accept: 'application/json' } };
+    },
+  },
+  {
+    // So the hub describes a virtual product (92) from this template listing (#100).
+    name: 'kfa-template-products',
+    templates: ['kfaTemplateProducts'],
+    hubReads: [
+      'items',
+      'items.data',
+      'items.data[].dosage_form.code',
+      'items.data[].dosage_form.name',
+      'items.data[].product_template.kfa_code',
+      'items.data[].product_template.name',
+      'items.data[].active_ingredients[].kfa_code',
+    ],
+    expectedStatus: 200,
+    request: (ctx) => {
+      const auth = bearer(ctx);
+      const need = needs(ctx, 'kfa');
+      if (!auth || !need) return undefined;
+      const query = new URLSearchParams({ page: '1', size: '1', product_type: 'farmasi', template_code: need.kfa.parent92 });
+      return { method: 'GET', url: new URL(`products/all?${query}`, ctx.target.kfaUrl), headers: { ...auth, accept: 'application/json' } };
     },
   },
   personByIdentifier('patient-by-nik', 'Patient', NIK_SYSTEM, (t) => t.subjects.patientNik, 'patient'),

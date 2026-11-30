@@ -141,10 +141,10 @@ describe('traces: one visit followed from event arrival to each SATUSEHAT call (
     expect(under('submit_prescription', 'satusehat.create')).toHaveLength(1);
     expect(under('record_diagnosis', 'satusehat.create')).toHaveLength(1);
     expect(under('update_visit', 'satusehat.update')).toHaveLength(1);
-    // A call that waited for the rate limit; one that didn't makes no span.
+    // A call that waited for the rate limit; one that didn't makes no span. A virtual product's second KFA call (#100) may wait too.
     const waits = spans.filter((s) => s.name === 'rate_limiter.wait' && attemptOf(s) !== undefined);
-    expect(waits.length).toBeGreaterThan(0);
-    for (const wait of waits) expect(wait.attributes).toMatchObject({ api: 'fhir', mode: 'redis', 'wait.ms': expect.any(Number) });
+    expect(waits.some((s) => s.attributes.api === 'fhir')).toBe(true);
+    for (const wait of waits) expect(wait.attributes).toMatchObject({ api: expect.stringMatching(/^(fhir|kfa)$/), mode: 'redis', 'wait.ms': expect.any(Number) });
 
     // The Patient search that answered 500 was sent again in-process: each read retry its own span.
     const patientSearches = under('create_visit', 'satusehat.search').filter((s) => String(s.attributes['url.path']).endsWith('/Patient'));

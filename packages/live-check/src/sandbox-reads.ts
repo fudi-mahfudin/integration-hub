@@ -48,7 +48,11 @@ export interface SandboxReads {
   practitionersByNik(nik: string): Promise<string[]>;
   /** IHS numbers of the practitioners an IHS number finds under `nakes-his-number` (#86). */
   practitionersByIhsNumber(ihsNumber: string): Promise<string[]>;
-  /** A KFA product, or null when KFA v2 doesn't know it. */
+  /**
+   * A KFA product, or null when KFA v2 doesn't know it. A virtual product (92)
+   * the lookup by code doesn't answer, as on the sandbox (#100), is described
+   * by the first actual product (93) listed under it; null when none is.
+   */
   kfaProduct(code: string): Promise<KfaProduct | null>;
   /** `GET {type}/{id}`: the record, or null on 404. */
   read(type: string, id: string): Promise<FhirRecord | null>;
@@ -68,6 +72,10 @@ const bundleSchema = z.object({ entry: z.array(z.object({ resource: recordSchema
 const kfaRef = z.object({ kfa_code: z.string().min(1) });
 const kfaSchema = z.object({
   result: z.object({ kfa_code: z.string().min(1), product_template: kfaRef.nullish(), active_ingredients: z.array(kfaRef).nullish() }).nullable(),
+});
+
+const templateProductsSchema = z.object({
+  items: z.object({ data: z.array(z.object({ product_template: kfaRef, active_ingredients: z.array(kfaRef).nullish() })).nullable() }),
 });
 
 /** The live check's reads, sent to `urls` (the recording proxy) with `access`'s credentials. */
@@ -129,6 +137,18 @@ export function createSandboxReads(access: SandboxAccess): SandboxReads {
   };
   const ids = (records: FhirRecord[]) => records.map((r) => r.id);
 
+  const virtualProduct = async (code: string): Promise<KfaProduct | null> => {
+    const query = new URLSearchParams({ page: '1', size: '1', product_type: 'farmasi', template_code: code });
+    const { status, body } = await get('the KFA template listing', new URL(`products/all?${query}`, access.kfaUrl));
+    if (status === 404) return null;
+    const parsed = templateProductsSchema.safeParse(body);
+    if (status !== 200 || !parsed.success) throw new SandboxAnswerError(`the KFA template listing answered ${status}${parsed.success ? '' : ', not a product listing'}`);
+    const [derived] = parsed.data.items.data ?? [];
+    if (!derived) return null;
+    if (derived.product_template.kfa_code !== code) throw new SandboxAnswerError(`the KFA template listing of ${code} listed a product of KFA ${derived.product_template.kfa_code}`);
+    return { code, level: 92, parent92: null, ingredients: (derived.active_ingredients ?? []).map((i) => i.kfa_code).sort() };
+  };
+
   return {
     patientsByNik: async (nik) => ids(await search('Patient', { identifier: `${NIK_SYSTEM}|${nik}` })),
     patientsByPerson: async (p) => ids(await search('Patient', { name: p.name, birthdate: p.birthDate, gender: p.gender })),
@@ -137,14 +157,13 @@ export function createSandboxReads(access: SandboxAccess): SandboxReads {
     searchIdentifier: (type, system, value) => search(type, { identifier: `${system}|${value}` }),
     async kfaProduct(code) {
       const { status, body } = await get('the KFA lookup', new URL(`products?${new URLSearchParams({ identifier: 'kfa', code })}`, access.kfaUrl));
-      if (status === 404) return null;
-      const parsed = kfaSchema.safeParse(body);
-      if (status !== 200 || !parsed.success) throw new SandboxAnswerError(`the KFA lookup answered ${status}${parsed.success ? '' : ', not a KFA product'}`);
-      const result = parsed.data.result;
-      if (result === null) return null;
+      const parsed = status === 404 ? undefined : kfaSchema.safeParse(body);
+      if (parsed && (status !== 200 || !parsed.success)) throw new SandboxAnswerError(`the KFA lookup answered ${status}${parsed.success ? '' : ', not a KFA product'}`);
+      const result = parsed?.data?.result ?? null;
+      if (result === null) return levelOf(code) === 92 ? virtualProduct(code) : null;
       return {
         code: result.kfa_code,
-        level: Number(result.kfa_code.slice(0, 2)),
+        level: levelOf(result.kfa_code),
         parent92: result.product_template?.kfa_code ?? null,
         ingredients: (result.active_ingredients ?? []).map((i) => i.kfa_code).sort(),
       };
@@ -157,4 +176,9 @@ export function createSandboxReads(access: SandboxAccess): SandboxReads {
       return parsed.data;
     },
   };
+}
+
+/** KFA v2 carries no level field: a code's level is its two-digit prefix. */
+function levelOf(code: string): number {
+  return Number(code.slice(0, 2));
 }

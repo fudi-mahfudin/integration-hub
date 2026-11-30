@@ -28,6 +28,8 @@ describe('a contract check', () => {
     expect(result.probes.map((p) => [p.name, p.outcome])).toEqual([
       ['token', 'pass'],
       ['kfa-product', 'pass'],
+      ['kfa-virtual-product', 'pass'],
+      ['kfa-template-products', 'pass'],
       ['patient-by-nik', 'pass'],
       ['practitioner-by-nik', 'pass'],
       ['pharmacist-by-ihs-number', 'pass'],
@@ -46,6 +48,7 @@ describe('a contract check', () => {
     ]);
     const covered = [
       'kfaLookup',
+      'kfaTemplateProducts',
       'locationResource',
       'notFound',
       'patientResource',
@@ -114,7 +117,7 @@ describe('a contract check', () => {
     const runDir = join(files.recordingsDir, '20261128030405');
     const names = await readdir(runDir);
     expect(names).toContain('01-token.sandbox.json');
-    expect(names).toContain('17-unknown-id.mock.json');
+    expect(names).toContain('19-unknown-id.mock.json');
     expect(names).toContain('report.md');
     const token = JSON.parse(await readFile(join(runDir, '01-token.sandbox.json'), 'utf8'));
     expect(token.response).toMatchObject({ status: 200, body: { access_token: '(redacted)', expires_in: '3599' } });

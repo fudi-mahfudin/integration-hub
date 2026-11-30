@@ -11,7 +11,7 @@ import { validateCondition } from './validation/condition.js';
 import { validateEncounter } from './validation/encounter.js';
 import { validateMedicationDispense } from './validation/medication-dispense.js';
 import { validateMedicationRequest } from './validation/medication-request.js';
-import type { World, WorldEntries } from './world/world.js';
+import type { World, WorldEntries, WorldKfaIngredient, WorldKfaProduct } from './world/world.js';
 
 /** What a request is about, for the submission log and for fault rules to match on. */
 export interface About {
@@ -75,9 +75,9 @@ export function isRecordType(type: unknown): type is RecordType {
   return RECORD_TYPES.some((t) => t === type);
 }
 
-const ENCOUNTER_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/encounter\/\d+$/;
-const PRESCRIPTION_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/prescription\/\d+$/;
-const CONDITION_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/condition\/\d+$/;
+const ENCOUNTER_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/encounter\/[^/]+$/;
+const PRESCRIPTION_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/prescription\/[^/]+$/;
+const CONDITION_SYSTEM = /^http:\/\/sys-ids\.kemkes\.go\.id\/condition\/[^/]+$/;
 
 /** In-memory SATUSEHAT state and behaviour. */
 export class Platform {
@@ -283,8 +283,10 @@ export class Platform {
 
   /**
    * `GET /kfa-v2/products?identifier=kfa&code={code}`, answered from the
-   * world's KFA catalogue: a product (92 or 93) with its dose form, template
-   * and ingredients, or an ingredient (91). Any other query gets 400.
+   * world's KFA catalogue: an actual product (93) with its dose form,
+   * template and ingredients, or an ingredient (91). A virtual product (92)
+   * answers no result, as on the sandbox (#100): only the template listing
+   * describes it. Any other query gets 400.
    */
   kfaProduct(params: URLSearchParams): PendingRequest {
     return readOnly(() => this.lookUpKfaProduct(params));
@@ -301,16 +303,52 @@ export class Platform {
       };
     }
     const { kfaProducts, kfaIngredients } = this.world;
-    const product = kfaProducts.find((p) => p.code === code);
+    const product = kfaProducts.find((p): p is Extract<WorldKfaProduct, { level: 93 }> => p.code === code && p.level === 93);
     const ingredient = kfaIngredients.find((i) => i.code === code);
     const found = product
-      ? {
-          product,
-          template: product.level === 93 ? kfaProducts.find((p) => p.code === product.parent) : undefined,
-          ingredients: product.ingredients.flatMap((c) => kfaIngredients.filter((i) => i.code === c)),
-        }
+      ? { product, template: kfaProducts.find((p) => p.code === product.parent), ingredients: this.ingredientsOf(product) }
       : ingredient && { ingredient };
     return { status: 200, body: templates.kfaLookup(found), ...noEffect('KfaProduct') };
+  }
+
+  /**
+   * `GET /kfa-v2/products/all?page=&size=&product_type=farmasi&template_code={code}`:
+   * one page of the actual products (93) derived from the virtual product
+   * `code`, in code order; none for any other code. Paging and the product
+   * type are required, as the hub always sends them, though the sandbox also
+   * answers without paging. Any other query gets 400.
+   */
+  kfaTemplateProducts(params: URLSearchParams): PendingRequest {
+    return readOnly(() => this.listKfaTemplateProducts(params));
+  }
+
+  private listKfaTemplateProducts(params: URLSearchParams): PlatformResponse {
+    const names = [...params.keys()].sort();
+    const positive = (name: string) => {
+      const raw = params.get(name) ?? '';
+      return /^[1-9]\d*$/.test(raw) ? Number(raw) : undefined;
+    };
+    const page = positive('page');
+    const size = positive('size');
+    const code = params.get('template_code');
+    if (names.join('&') !== 'page&product_type&size&template_code' || params.get('product_type') !== 'farmasi' || !code || page === undefined || size === undefined) {
+      return {
+        status: 400,
+        body: templates.unsupportedSearch('KfaProduct', [...params].map(([k, v]) => `${k}=${v}`)),
+        ...noEffect('KfaProduct'),
+      };
+    }
+    const { kfaProducts } = this.world;
+    const template = kfaProducts.find((p) => p.code === code && p.level === 92);
+    const derived = template
+      ? kfaProducts.filter((p): p is Extract<WorldKfaProduct, { level: 93 }> => p.level === 93 && p.parent === template.code).sort((a, b) => a.code.localeCompare(b.code))
+      : [];
+    const products = derived.slice((page - 1) * size, page * size).map((product) => ({ product, template, ingredients: this.ingredientsOf(product) }));
+    return { status: 200, body: templates.kfaTemplateProducts({ total: derived.length, page, size, products }), ...noEffect('KfaProduct') };
+  }
+
+  private ingredientsOf(product: WorldKfaProduct): WorldKfaIngredient[] {
+    return product.ingredients.flatMap((c) => this.world.kfaIngredients.filter((i) => i.code === c));
   }
 
   /**

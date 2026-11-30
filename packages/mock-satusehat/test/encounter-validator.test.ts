@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validateEncounter } from '../src/validation/encounter.js';
 
-const ORG = '99000001';
+const ORG = '00000000-0000-4000-8000-000099000001';
 
 /** An Encounter body a test can break field by field. */
 type Draft = Record<string, unknown>;
@@ -141,7 +141,7 @@ describe('Encounter validator', () => {
   });
 
   it.each([
-    ['another identifier system', [{ system: 'http://sys-ids.kemkes.go.id/visit/99000001', value: 'V-1' }]],
+    ['another identifier system', [{ system: 'http://sys-ids.kemkes.go.id/visit/00000000-0000-4000-8000-000099000001', value: 'V-1' }]],
     ['the encounter/{org} system of a different organization', [{ system: 'http://sys-ids.kemkes.go.id/encounter/12345', value: 'V-1' }]],
     ['an empty value', [{ system: `http://sys-ids.kemkes.go.id/encounter/${ORG}`, value: '' }]],
     ['two encounter/{org} identifiers', [

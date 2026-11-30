@@ -61,8 +61,8 @@ const locationSchema = z.object({
 });
 
 const organizationSchema = z.object({
-  /** SATUSEHAT Organization id: the `{org}` in identifier systems. */
-  id: z.string().regex(/^\d+$/),
+  /** SATUSEHAT Organization id: the `{org}` in identifier systems. All digits in the docs' examples, UUID-shaped on the sandbox's credential (Live check, 2026-11-30): either is taken. */
+  id: z.string().regex(/^[0-9a-f-]+$/i, 'an Organization id of digits, or UUID-shaped'),
   name: z.string().min(1),
   /** client_credentials pair the mock token endpoint accepts. Public dev values, for local and CI runs only. */
   clientId: z.string().min(1),

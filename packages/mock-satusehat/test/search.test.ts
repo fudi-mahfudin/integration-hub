@@ -157,7 +157,7 @@ describe('search', () => {
     ['Location by identifier', 'Location?identifier=x|y'],
     ['Encounter by subject', 'Encounter?subject=Patient/P02000000001'],
     ['an identifier without a system', 'Encounter?identifier=V-1'],
-    ['a resource type the mock does not search', 'Organization?_id=99000001'],
+    ['a resource type the mock does not search', 'Organization?_id=00000000-0000-4000-8000-000099000001'],
   ])('answers 400 for %s', async (_name, path) => {
     const { status, body } = await search(path);
     expect(status).toBe(400);

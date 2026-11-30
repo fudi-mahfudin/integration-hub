@@ -32,7 +32,7 @@ describe('Encounter create', () => {
     const second = await createdId(await fhir(mock.baseUrl, token, 'Encounter', encounter('V-dup')));
 
     expect(second).not.toBe(first);
-    const search = await fhir(mock.baseUrl, token, 'Encounter?identifier=http://sys-ids.kemkes.go.id/encounter/99000001|V-dup');
+    const search = await fhir(mock.baseUrl, token, 'Encounter?identifier=http://sys-ids.kemkes.go.id/encounter/00000000-0000-4000-8000-000099000001|V-dup');
     expect(await search.json()).toMatchObject({ total: 2 });
   });
 
@@ -67,7 +67,7 @@ describe('Encounter create', () => {
     const res = await fhir(mock.baseUrl, null, 'Encounter', encounter('V-noauth'));
 
     expect(res.status).toBe(401);
-    const search = await fhir(mock.baseUrl, token, 'Encounter?identifier=http://sys-ids.kemkes.go.id/encounter/99000001|V-noauth');
+    const search = await fhir(mock.baseUrl, token, 'Encounter?identifier=http://sys-ids.kemkes.go.id/encounter/00000000-0000-4000-8000-000099000001|V-noauth');
     expect(await search.json()).toMatchObject({ total: 0 });
   });
 
@@ -77,7 +77,7 @@ describe('Encounter create', () => {
     await mock.client.reset();
     token = await accessToken(mock.baseUrl);
 
-    const search = await fhir(mock.baseUrl, token, 'Encounter?identifier=http://sys-ids.kemkes.go.id/encounter/99000001|V-reset');
+    const search = await fhir(mock.baseUrl, token, 'Encounter?identifier=http://sys-ids.kemkes.go.id/encounter/00000000-0000-4000-8000-000099000001|V-reset');
     expect(await search.json()).toMatchObject({ total: 0 });
   });
 });

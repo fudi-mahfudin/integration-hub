@@ -140,7 +140,7 @@ const KAPSUL = { code: 'BS019', display: 'Kapsul' };
 
 const world: World = {
   organization: {
-    id: '99000001',
+    id: '00000000-0000-4000-8000-000099000001',
     name: 'RS Fiktif Sehat Sentosa',
     clientId: 'dev-satusehat-client',
     clientSecret: 'dev-satusehat-secret',

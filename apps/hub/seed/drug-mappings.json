@@ -18,5 +18,6 @@
   { "source": "simulator", "drugCode": "AML10", "kfaCode": "92000008", "note": "Amlodipin besilat 10 mg Tablet" },
   { "source": "simulator", "drugCode": "AML10-FFA", "kfaCode": "93000010", "note": "Amlodipin besilat 10 mg Tablet (Fiktif Farma A)" },
   { "source": "simulator", "drugCode": "PCT-ZAT-AKTIF", "kfaCode": "91000001", "note": "Deliberately wrong: an ingredient (91), so a prescription of it is KFA_LEVEL_INVALID" },
-  { "source": "simulator", "drugCode": "OBAT-TANPA-KFA", "kfaCode": "93999999", "note": "Deliberately wrong: a code KFA does not know, so a prescription of it is MAPPING_MISSING" }
+  { "source": "simulator", "drugCode": "OBAT-TANPA-KFA", "kfaCode": "93999999", "note": "Deliberately wrong: a code KFA does not know, so a prescription of it is MAPPING_MISSING" },
+  { "source": "simulator", "drugCode": "OBAT-92-TANPA-KFA", "kfaCode": "92999999", "note": "Deliberately wrong: a virtual product (92) KFA lists no actual product under, so a prescription of it is MAPPING_MISSING" }
 ]
