@@ -2,6 +2,110 @@
 
 A hub that takes pharmacy events from a hospital's source system and delivers them to SATUSEHAT (HL7 FHIR R4), so that each step of a visit has its effect at SATUSEHAT once (effect-once) and in order. Domain terms are in [GLOSSARY.md](GLOSSARY.md); decisions are in [docs/adr](docs/adr).
 
+**Where to read next:** the [architecture](#architecture), [why it is not microservices or a broker](#decisions), [what happens when each part fails](#what-happens-when-x-fails), and the [deliberate limitations](#deliberate-limitations). The evidence is in [`bigrun.commitments.json`](bigrun.commitments.json) (fixed before any result), [`results/`](results) (every official run, pass or fail) and [`docs/live-checks.md`](docs/live-checks.md) (runs against the real sandbox). The API contract is [docs/api.md](docs/api.md).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  src["Source simulator<br/>(stands in for the hospital system)"]
+  ops["Operator dashboard<br/>(Next.js)"]
+
+  subgraph hubsvc["Hub service (main.ts)"]
+    ing["Ingestion"]
+    orch["Case Orchestration"]
+    adminapi["Operator API<br/>replay · abandon · mappings"]
+  end
+
+  subgraph pg["Postgres: the only source of truth"]
+    keys[("idempotency_key")]
+    cases[("case · source_event<br/>rejection · replay · abandonment")]
+    outbox[("step = the outbox<br/>attempt (append-only)")]
+    maps[("drug_mapping · location_mapping<br/>kfa_product")]
+    recon[("reconciliation_*")]
+  end
+
+  subgraph workers["Worker processes, 2 by default (worker-main.ts)"]
+    claim["Outbox and Worker<br/>claim · lease · retry"]
+    steps["Steps<br/>search-then-create"]
+    lookup["Mapping and Lookup<br/>IHS numbers · KFA"]
+    valid["Validation<br/>(step-time)"]
+    adapter["SATUSEHAT Adapter<br/>limiter · breakers · token"]
+    reconw["Reconciliation"]
+  end
+
+  redis[("Redis<br/>never load-bearing")]
+  mock["Mock SATUSEHAT<br/>FHIR · KFA v2 · token<br/>own validator, submission log"]
+
+  subgraph obs["Observability"]
+    prom["Prometheus"] --> graf["Grafana"]
+    jaeger["Jaeger"]
+  end
+
+  src -- "POST /v1/events<br/>Idempotency-Key" --> ing
+  ing --> orch
+  ing -- "one transaction" --> keys & cases & outbox
+  ops -- "admin API key<br/>(server-side)" --> adminapi
+  adminapi --> cases & outbox & maps
+  claim -- "FOR UPDATE SKIP LOCKED<br/>+ lease" --> outbox
+  claim --> steps --> lookup & valid
+  steps --> adapter
+  lookup --> maps
+  adapter -- "HTTPS" --> mock
+  reconw --> recon
+  reconw --> adapter
+  adapter -. "shared rate limit,<br/>token backoff" .-> redis
+  lookup -. "ihs_practitioner cache" .-> redis
+  prom -. "scrape /metrics" .-> hubsvc & workers
+  hubsvc & workers -. "OTLP traces" .-> jaeger
+  ops -. "metrics" .-> prom
+```
+
+The hub is **one codebase with two kinds of process**. The hub service answers the source system and the operator. The workers deliver steps to SATUSEHAT. They share no memory and never call each other: everything between them goes through Postgres. Accepting an event writes the idempotency key, the case, the source event and any step it makes eligible **in one transaction**. That row in `step` is the outbox entry. A worker claims it with `FOR UPDATE SKIP LOCKED` under a lease. The mock SATUSEHAT and the source simulator are separate programs only because they stand in for external systems (ADR 0001). Redis holds only things the hub can lose: the shared rate-limit bucket, the token-endpoint backoff and the practitioner IHS-number cache (ADR 0003).
+
+### A case and its steps
+
+A case is one visit with five steps in a fixed order: create visit (`visit.started`), submit prescription (`prescription.written`), submit dispense (`drug.dispensed`), then record diagnosis and update visit (both released by `visit.finished`, ADR 0009). Source events may arrive in any order. They are stored at once, but a step is released only when the step before it has completed (ADR 0004).
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> awaiting_event: case opened
+  awaiting_event --> ready: its event arrives,<br/>and it is the current step
+  awaiting_event --> blocked: its event arrives early
+  blocked --> ready: the step before completes
+  ready --> in_flight: a worker claims it (lease)
+  retry_wait --> in_flight: availableAt reached
+  in_flight --> in_flight: lease ran out,<br/>another worker takes over
+  in_flight --> completed: record found or created,<br/>remote id and pins stored
+  in_flight --> retry_wait: transient failure<br/>(or worker shutdown)
+  in_flight --> dead_lettered: permanent failure,<br/>or 15th attempt failed
+  dead_lettered --> ready: operator replays
+  awaiting_event --> abandoned: operator abandons
+  blocked --> abandoned: operator abandons
+  dead_lettered --> abandoned: operator abandons
+  completed --> [*]
+  abandoned --> [*]
+```
+
+The case's status is derived from its **current step**, its earliest step not yet completed: `awaiting_event` makes the case `waiting`, `ready`/`in_flight`/`retry_wait` make it `active`, `dead_lettered` makes it `dead_lettered`, and no current step means `completed`. `abandoned` is the one status set directly, by an operator. Only a `waiting` or `dead_lettered` case can be abandoned, and nothing ends a case except completion or abandonment (ADR 0007). A `waiting` case that has waited longer than `STALLED_AFTER_MS` is flagged `stalled`, and that flag changes nothing about it.
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> waiting
+  [*] --> active
+  waiting --> active: the needed event arrives
+  active --> waiting: a step completes,<br/>the next awaits its event
+  active --> dead_lettered: a step fails permanently
+  dead_lettered --> active: replay
+  active --> completed: update visit completes
+  waiting --> abandoned: operator, with a note
+  dead_lettered --> abandoned: operator, with a note
+  completed --> [*]
+  abandoned --> [*]
+```
+
 ## Decisions
 
 **Locked stack.** NestJS + Fastify for the hub, Kysely for data access (no ORM, so transactions and locks stay visible), Vitest for tests, Next.js for the three-screen dashboard, Jaeger as the trace backend.
@@ -17,7 +121,16 @@ A hub that takes pharmacy events from a hospital's source system and delivers th
 - [0007](docs/adr/0007-cases-end-by-completion-or-operator-abandonment.md) Cases end only by completion or by an operator abandoning them
 - [0009](docs/adr/0009-diagnosis-as-a-condition-step.md) A finished visit carries its diagnosis, recorded as a Condition by its own step
 
-**Why not microservices.** The guarantees this project exists to show (idempotent ingest, order per case, effect-once) are easiest to prove when the state they depend on sits in one Postgres database behind one transaction boundary. Splitting the hub would add network hops, distributed transactions and deployment surface without solving a problem the project has, and a message broker would bring back the dual write the outbox removes. The hub is one codebase with explicit module boundaries, deployed as a hub service and a worker process. The mock SATUSEHAT and the source simulator are separate programs only because they stand in for external systems. See ADR 0001 and 0002.
+**Why not microservices.** The guarantees this project exists to show (idempotent ingest, order per case, effect-once) are easiest to prove when the state they depend on sits in one Postgres database behind one transaction boundary. Splitting the hub would add network hops, distributed transactions and deployment surface without solving a problem the project has. The hub is one codebase with explicit module boundaries, deployed as a hub service and a worker process. The mock SATUSEHAT and the source simulator are separate programs only because they stand in for external systems. An import-boundary check (`pnpm boundaries`, in CI) keeps the mock, the simulator, the harnesses and the dashboard from importing any hub code. See ADR 0001.
+
+**Why not a broker.** With Kafka, RabbitMQ or SQS, accepting an event would mean writing the case to Postgres and publishing to the broker: two systems, no shared transaction, and a crash between them either loses the step or sends it for a case that was rolled back. The outbox puts the step in the same transaction as the state change that makes it eligible, so the two can't disagree. Workers claim it with `FOR UPDATE SKIP LOCKED` and a lease, so a crashed worker's step becomes claimable again. A Redis queue was rejected too, because Redis is allowed to lose data here. The committed big run (10,000 events) is far within what one Postgres handles. See ADR 0002.
+
+**Why Redis can't be the idempotency check.** The obvious duplicate check is "is this key in Redis? If not, accept the event and then store the key". It passes every sequential test. Under concurrent resends it fails: several requests check before any of them has written, so they all see "not seen yet". The hub keeps that naive store (`IDEMPOTENCY_STORE=naive-redis`, clearly labelled and never the default) next to the real one so the failure can be seen. `pnpm demo:naive-race` fires 20 identical requests (same `Idempotency-Key`, same body) at once against each store:
+
+- **naive Redis**: the answers differ. One request is accepted (`202`), and the rest get `409` instead of the original answer, because each checked, then raced to write.
+- **Postgres**: all 20 answers are identical. The accepting transaction inserts the key row *first*. Concurrent duplicates wait on its primary key, then read and return the first request's stored `202`.
+
+Postgres is the source of truth: a uniqueness constraint over (source system, idempotency key), in the same transaction as the case it accepts. Redis may sit in front of a check like this as a fast path, but it may lose any key at any time without changing an answer. See ADR 0003.
 
 **Closed component list.** Postgres, Redis, Prometheus, Grafana, OpenTelemetry + Jaeger, the mock SATUSEHAT, the source simulator, the hub service + worker, and the Next.js dashboard. Nothing else is added: no Kafka or RabbitMQ, Kubernetes, service mesh, event sourcing, CQRS, ELK/Loki, multi-role auth or user model.
 
@@ -40,14 +153,82 @@ This is the design the hub is built to; the ingest and dead-letter codes below l
 | Secondary diagnoses | `visit.finished` carries one diagnosis, recorded as one Condition and sent as the Encounter's discharge diagnosis, rank 1 (ADR 0009). |
 | Patient creation | Registering a patient at SATUSEHAT is not a pharmacy act. A patient not found by NIK or the documented fallbacks dead-letters the case with `PATIENT_NOT_FOUND`, and one the lookup can't tell apart from another with `PATIENT_AMBIGUOUS`. |
 
-Abandoning a case leaves the records its completed steps created at SATUSEHAT in place; cleaning them up is a hospital operations task (ADR 0007).
+## Deliberate limitations
+
+These were chosen with their cost in view, not overlooked.
+
+| Limitation | Why it is accepted |
+|---|---|
+| **Abandoning a case leaves partial records at SATUSEHAT.** An Encounter and a MedicationRequest from completed steps stay there, with no dispense and the visit never `finished`. | A compensating step (e.g. marking the Encounter `cancelled`) would be one more write that must be effect-once, and a new way to fail inside the action meant to end failures. The case lists what it left (`abandonment.remoteRecordsLeft`), reconciliation keeps checking those records, and cleaning them up is a hospital operations task (ADR 0007). |
+| **Cases closed before migration 0014 have no `Encounter.diagnosis`.** SATUSEHAT now requires one on a `finished` Encounter (rule 10457). | Since ADR 0009, `visit.finished` carries the ICD-10 diagnosis, and a record diagnosis step creates the Condition the Encounter references. Contract check run `20261129041526` confirmed the sandbox creates, searches and references it. Visits closed before then are left as they are: source events are immutable, and the hub never received a diagnosis for them. A visit finished without a diagnosis but not yet closed dead-letters `PAYLOAD_INVALID` and is abandoned. |
+| **Some mock responses come from the documentation, not the sandbox.** | Every mock response template records where its shape came from (`packages/mock-satusehat/src/templates/provenance.ts`). The Contract check re-tags each one it confirms `sandbox-observed`; all 14 success and ordinary error shapes it sends are. The 5xx, 429 and token-throttle bodies are still `satusehat-docs` or `assumed`, because the check deliberately never provokes them against a shared sandbox. The hub reads only their status and `Retry-After`, so a wrong body shape can't change what it does. A wrong status could. |
+| **The mock is stricter than the sandbox.** | The mock enforces the rules with its own code (ADR 0006), and where the documents leave a rule open it takes the strict reading: a whole-name match, an unknown search parameter rejected, a `diagnosis` Condition that must be on the same Encounter (ADR 0009, amendment). The sandbox is more permissive than production, so passing the sandbox proves little. Passing the stricter mock is the bar, and a rejection by the mock in a normal run is a finding. The cost is that the hub may refuse things production would accept, which the [Live check](docs/live-checks.md) is there to catch. |
 
 ## Known risks
 
 | Risk | Why it is taken |
 |---|---|
 | Only Tablet and Kapsul products can be prescribed or dispensed | SATUSEHAT counts drug quantities in a drug form (`v3-orderableDrugForm`), not the KFA dose form (rules 10348, 10349, 10050), and publishes no mapping between the two. The hub maps only the pairs its examples show, `BS066` Tablet → `TAB` and `BS019` Kapsul → `CAP` (`docs/research/satusehat-medication-quantity-and-type.md`). A product of any other dose form is built with no quantity unit, and step-time validation dead-letters it `PAYLOAD_INVALID`; a new pair is a code change, then a replay. |
-| Cases closed before migration 0014 keep an Encounter with no diagnosis | SATUSEHAT requires `Encounter.diagnosis` on a `finished` Encounter (rule 10457), so `visit.finished` now carries the visit's ICD-10 diagnosis and a record diagnosis step creates its Condition (ADR 0009); contract check run `20261129041526` confirmed the sandbox creates, searches and references it. Records closed before then are left as they are: source events are immutable, and the hub never received a diagnosis for them. |
+
+## What happens when X fails
+
+Each entry says what the hub does on its own, what an operator sees, and what they do. The defaults are those of the mock profile. Every number here is in `apps/hub/src/config.ts`. The dead-letter codes and their class (`replayable`: fix the cause, then replay; `source_data`: abandon is suggested) are in [docs/api.md](docs/api.md#dead-letter-reasons).
+
+Three mechanisms cover most of it:
+
+- **Retries.** A transient failure (timeout, network error, `5xx`, `408`, `429`, or a `401` that one token refresh didn't cure) ends the attempt and puts the step in `retry_wait`. The next attempt waits a random delay of up to `min(60s, 1s·2ⁿ⁻¹)`, or the `Retry-After` if that is later (capped at 300s). A failed read is also retried twice inside the attempt (after 100 ms and 400 ms). Writes are never resent within an attempt, except once after a `401` that a token refresh cures. If the 15th attempt since the last replay also fails, the case is dead-lettered `RETRIES_EXHAUSTED` (replayable). With the backoff's random waits, that is at most about 10 minutes of continuous failure, often less.
+- **Search-then-create.** Every attempt first searches SATUSEHAT by the step's business identifier, adopts a record it finds, and creates only if there is none (ADR 0005). So a write that landed but whose answer was lost is found and adopted on the next attempt, not created again (effect-once). This relies on SATUSEHAT indexing a new record before the next attempt's search.
+- **Circuit breakers.** Each worker process has one breaker for each platform API (FHIR, KFA v2, token). It opens when 20 or more calls in the last 10s include at least half `5xx`s, timeouts or resets. While any breaker is open, the worker claims nothing. After 30s (`SATUSEHAT_BREAKER_OPEN_MS`) one probe call is let through, and a success closes the breaker.
+
+**SATUSEHAT down** (5xx, timeouts, resets).
+*Hub:* reads are retried inside the attempt, then each attempt ends transient and the step backs off. Once a worker has seen enough failures, its FHIR breaker opens and it stops claiming, so cases stop spending attempts. This is not airtight. Attempts already running when the breaker opens fail with it, and when it goes half-open several claims can race the one probe. Both count as attempts. At low traffic (fewer than 20 calls in 10s per worker) the breaker never opens at all, and steps simply retry until `RETRIES_EXHAUSTED`. Either way, search-then-create keeps every step to one record.
+*You see:* `circuit_breaker_state{upstream}`, `upstream_request_duration_seconds{status_class="5xx"|"timeout"|"network"}` and `step_attempts_total{outcome="transient"}` (Grafana *Upstreams & cache*). The dashboard shows `!` on Integration status. The worker's `/readyz` lists its breakers but stays `200`: an open breaker means SATUSEHAT is unhealthy, not the worker.
+*You do:* nothing while it is down. Afterwards, replay the `RETRIES_EXHAUSTED` group ("Replay all N" on the Dead-letter screen).
+
+**429 storm.**
+*Hub:* the FHIR and KFA v2 rate limits are kept in one Redis bucket shared by every worker. A `429` with `Retry-After` pushes that shared bucket back by the `Retry-After`, up to 30s, so every worker slows down together. The step itself waits for the later of its backoff and the `Retry-After` (up to 300s). A `429` is not a health failure, so it never opens a breaker. It does count as an attempt, so a storm lasting longer than the retry schedule ends in `RETRIES_EXHAUSTED`.
+*You see:* `upstream_request_duration_seconds{status_class="429"}` and `rate_limiter_wait_seconds`, plus a worker log line "SATUSEHAT answered 429".
+*You do:* replay what exhausted. If SATUSEHAT's real limit is lower than the hub's, there is no setting for that: the limits come with `SATUSEHAT_PROFILE` (100/50 rps for the mock, 5/2 for `live-sandbox`), so changing them is a code change.
+
+**Token endpoint throttled.**
+*Hub:* each worker process holds one token and renews it after 80% of its life, with one renewal in flight at a time. SATUSEHAT documents one token request per minute after a failed one. So after any failed token request, every worker leaves the endpoint alone for 60s, shared through Redis. A failed early renewal keeps using the token that is still valid. Once the token has expired, attempts fail fast as transient (`TokenUnavailable`). They still count toward the 15, so a long throttle ends in `RETRIES_EXHAUSTED`. Wrong client credentials look the same: they end in `RETRIES_EXHAUSTED`, not `PLATFORM_FORBIDDEN`. The auth breaker in practice never opens, because the 60s backoff keeps token calls far below its 20-call threshold.
+*You see:* `upstream_request_duration_seconds{upstream="auth"}`, the span `auth.token`, and "the token endpoint is backing off" in the worker's log.
+*You do:* check the credentials (`.env.live` for the sandbox), then replay.
+
+**A worker crashes mid-attempt.**
+*Hub:* the step stays `in_flight` until its lease runs out (`WORKER_LEASE_MS`, 90s). The next claim logs the dead attempt as `lease_expired` and takes the step over at once. If the crashed attempt had already sent its write, search-then-create finds the record and adopts it. If the old worker comes back and tries to store an outcome, it no longer holds the lease, so the outcome is discarded. A lease that runs out on the 15th attempt dead-letters `RETRIES_EXHAUSTED`. A graceful stop (`SIGTERM`) doesn't wait for a lease. The worker lets attempts finish for up to 70s (shorter than the lease), then releases each unfinished one as `worker_shutdown`, and another worker claims it at once.
+*You see:* `step_attempts_total{outcome="lease_expired"}`, and `lease_expired` in the step's attempt log.
+*You do:* restart the worker. The other worker keeps going meanwhile.
+
+**The hub service restarts.**
+*Hub:* nothing is buffered in memory. An ingest commits whole or not at all, in one transaction. On `SIGTERM`, `/readyz` turns `503 draining`, new requests get `503 SERVICE_DRAINING` with `Retry-After: 5`, and requests in flight get 10s. A source system that resends with the same `Idempotency-Key` gets the original `202` (with `Idempotent-Replayed: true`) if its request committed, or a fresh accept if it didn't. The hub keeps keys for at least 24h (`IDEMPOTENCY_RETENTION_HOURS`). A resend after that gets `409 EVENT_ALREADY_RECORDED`. Workers are not affected, since they share only Postgres with the service.
+*You see:* `503`s on ingest for the restart's duration, and `ingest_duplicates_total` rising as source systems resend.
+*You do:* nothing. The source system must resend with the same key, which is its part of the contract ([docs/api.md](docs/api.md#idempotency)).
+
+**Redis down.**
+*Hub:* correctness doesn't depend on Redis (ADR 0003). Ingest's idempotency check is in Postgres. Each worker falls back to a rate-limit bucket of its own, at its share (`rps ÷ WORKER_PROCESSES`), and the 429 hold-off and token backoff become per process. The practitioner IHS-number cache counts as a miss, so lookups go to SATUSEHAT. When Redis returns, the shared bucket is used again. One gap: the hub service needs Redis **at start-up** and exits 1 without it, though once running it carries on.
+*You see:* `/readyz` reports `redis: down` with `gating: false` and stays `200`. A worker's `/readyz` shows `limiter.mode: local_fallback`, along with `rate_limiter_wait_seconds{mode="local_fallback"}` and `cache_requests_total{result="error"}`.
+*You do:* bring Redis back. Nothing needs replaying.
+
+**Postgres down.**
+*Hub:* Postgres is the one thing the hub can't work without. Ingest answers `500 INTERNAL_ERROR`, so the source system resends later with the same key, and nothing half-written survives. `/readyz` on the service and workers turns `503 not_ready`, and `/metrics` on the hub service fails too, because its case gauges are read from the database. Workers keep polling and logging "claiming a step failed". An attempt in progress can't store its outcome, so its step is taken over as `lease_expired` once Postgres is back. Dropped connections are logged and replaced. They don't crash a process. At start-up a process waits 30s for Postgres, then exits 1. The pool sets no query timeout, so a Postgres that hangs rather than refusing connections can hold requests open.
+*You see:* `503 not_ready` on `/readyz`, gaps in the `cases` and `outbox_*` gauges, and `500`s in `ingest_request_duration_seconds`.
+*You do:* bring Postgres back. Steps resume on their own, and leases that expired are reclaimed.
+
+**A mapping is missing.**
+*Hub:* step-time validation finds no mapping for the visit's `locationCode` or the item's `drugCode` before anything is sent, and dead-letters the case `MAPPING_MISSING` (replayable). A drug code mapped to a KFA code KFA v2 doesn't know shows up the same way.
+*You see:* the case's `missingMapping` (`{ kind, localCode }`) and the `MAPPING_MISSING` group on the Dead-letter screen.
+*You do:* "Save & replay" on the case, or `PUT /v1/admin/mappings/{drugs|locations}/{localCode}` and then replay. A replay restarts the attempt count, fetches KFA details again and searches past the IHS-number cache. Change the seed file too, because the seeds are reloaded at every worker boot.
+
+**Bad source data.**
+*Hub:* what can be checked on arrival is refused synchronously. That covers `422 VALIDATION_FAILED`, `UNSUPPORTED_MULTI_ITEM`, `PRESCRIPTION_MISMATCH` and `FINISHED_BEFORE_STARTED`, `422 IDEMPOTENCY_KEY_REUSED` for a key reused with another body, and `409 EVENT_ALREADY_RECORDED` for an event already recorded. A refused event changes nothing, and its code is kept in the visit's rejection log. What needs SATUSEHAT or KFA to judge dead-letters the case when its step runs. `UNSUPPORTED_THERAPEUTIC_SUBSTITUTION`, `SUBSTITUTION_MISMATCH` and `PATIENT_`/`PRACTITIONER_AMBIGUOUS` are `source_data`. `PATIENT_`/`PRACTITIONER_NOT_FOUND` are `replayable`: they complete on replay once the person exists at SATUSEHAT. SATUSEHAT rejecting a payload is `PAYLOAD_INVALID`, a hub bug.
+*You see:* the Dead-letter screen grouped by class and reason, and the case's `rejections`.
+*You do:* source events are immutable, so abandon a `source_data` case with a note. Later events for an abandoned case are refused `409 CASE_ABANDONED`, so a corrected visit needs a new visit number. Replay a `NOT_FOUND` case once the person exists.
+
+**A case stalls.**
+*Hub:* nothing. A case waiting for a source event that never comes waits for ever. Once it has waited longer than `STALLED_AFTER_MS` (24h) it is flagged `stalled`, and that flag changes nothing (ADR 0007). Only `waiting` cases stall. An `active` case retrying is not flagged: it ends in `RETRIES_EXHAUSTED` instead.
+*You see:* `cases_stalled` (Grafana *Hub overview*), the Stalled queue and count on the dashboard, and `GET /v1/cases?stalled=true`. The case's `waitingFor` names the missing event, and its `rejections` often explain why it is missing (e.g. a prescription refused as `UNSUPPORTED_MULTI_ITEM`).
+*You do:* ask the source system to resend the missing event. A corrected event is accepted, because the refused one never consumed its key. If it will never come, abandon the case with a note.
 
 ## Commitments
 
@@ -238,7 +419,7 @@ pnpm dashboard   # serves http://localhost:3100
 
 Its sidebar has three screens, ordered by urgency: Dead-letter (with the dead-lettered count), Cases (with the stalled count) and Integration status (`!` when a worker's circuit breaker is not closed, `?` when Prometheus doesn't answer). Cases lists cases by queue (All, Needs action, Stalled, Waiting, Active, Completed, Abandoned), step, source and visit number. Beside the list, one case's whole story is shown on one timeline, with Replay, Abandon… and, for `MAPPING_MISSING`, the mapping fix with "Save & replay". Dead-letter groups the dead-lettered cases by reason class (replayable, or source data: abandon is suggested), then by reason code with count and oldest age, with Replay and Abandon… per case, "Replay all N" on replayable groups and replay of a selection; a bulk replay asks for a second click within 5s, then the dashboard's server replays the cases one after another. Integration status shows numbers read from Prometheus, now (the last minute), over 1h and over 24h: ingest, steps, platform APIs with each worker's breaker and limiter mode, cases by status, and the latest reconciliation run, with a link to Grafana. The dashboard's server holds the admin API key (`HUB_ADMIN_API_KEY`, default `dev-admin-key`) and calls the hub at `HUB_URL` (default `http://localhost:3000`); the browser never sees the key. It reads metrics from `PROMETHEUS_URL` (default `http://localhost:9090`), links each case to its traces at `JAEGER_UI_URL` (default `http://localhost:16686`) and links to Grafana at `GRAFANA_URL` (default `http://localhost:3300`). `pnpm --filter @integration-hub/dashboard dev` runs it with hot reload.
 
-To see why Redis alone can't detect duplicate ingests (ADR 0003), run `npm run demo:naive-race` (after `pnpm deps:up` and `pnpm migrate`). It fires 20 identical requests at once against the deliberately broken `IDEMPOTENCY_STORE=naive-redis` and then against the Postgres store, and prints how the answers differ.
+To see why Redis alone can't detect duplicate ingests (ADR 0003), run `pnpm demo:naive-race` (after `pnpm deps:up` and `pnpm migrate`). It fires 20 identical requests at once against the deliberately broken `IDEMPOTENCY_STORE=naive-redis` and then against the Postgres store, and prints how the answers differ.
 
 To run the mock SATUSEHAT on its own (it needs no Postgres or Redis), see [packages/mock-satusehat/README.md](packages/mock-satusehat/README.md).
 
