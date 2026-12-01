@@ -1,0 +1,170 @@
+{
+  "dir": "2026-12-01-0f88e5e",
+  "kind": "official",
+  "verdict": "PASS",
+  "runId": "MX470M9M",
+  "startedAt": "2026-12-01T04:24:38.074Z",
+  "endedAt": "2026-12-01T04:30:10.088Z",
+  "provenance": {
+    "gitSha": "0f88e5e44df52a016f2ca261d4933ca00ca7c0c8",
+    "uncommitted": [],
+    "commitmentsSha256": "d7678295913f71a49ce2ac1b149a08715fb6d55151540779cf3c01e457bb13c8",
+    "commitmentsCommit": {
+      "sha": "5e3f20e5536fb15e0c6e3b6826ca725c03875039",
+      "date": "2026-11-29T11:11:20+07:00"
+    }
+  },
+  "overrides": [],
+  "loadTest": {
+    "tool": "k6",
+    "executor": "constant-arrival-rate",
+    "eventsPerSecond": 200,
+    "durationSeconds": 300,
+    "warmUpSeconds": 30,
+    "faults": "none",
+    "duplicateShare": 0.2,
+    "thresholds": {
+      "ingestP95Ms": 200,
+      "ingestP99Ms": 500,
+      "non2xxRate": 0.001
+    }
+  },
+  "eventFile": {
+    "file": "events.ndjson",
+    "seed": 20261125,
+    "visits": 13201,
+    "requests": 66005,
+    "duplicates": 13201,
+    "measuredDuplicateShare": 0.20151330811153148,
+    "sha256": "dfc74afbd7a1f62fd7761c383bb519279d066973d80e69d5062db7a32fe26fb9"
+  },
+  "k6": {
+    "version": "k6 v2.4.0 (commit/dd9395906d, go1.27.3, linux/arm64)",
+    "exitCode": 0,
+    "preAllocatedVUs": 200,
+    "maxVUs": 1000
+  },
+  "checks": [
+    {
+      "name": "Ingest p95, measured phase",
+      "expected": "< 200 ms",
+      "actual": "4.7 ms",
+      "pass": true
+    },
+    {
+      "name": "Ingest p99, measured phase",
+      "expected": "< 500 ms",
+      "actual": "9.5 ms",
+      "pass": true
+    },
+    {
+      "name": "Non-2xx rate, measured phase",
+      "expected": "< 0.1%",
+      "actual": "0.000% (0 of 60,001)",
+      "pass": true
+    },
+    {
+      "name": "Requests sent, measured phase",
+      "expected": "≥ 60,000 (200/s for 300s)",
+      "actual": "60,001",
+      "pass": true
+    },
+    {
+      "name": "k6 ended normally",
+      "expected": "exit code 0, or 99 for a crossed threshold",
+      "actual": "0",
+      "pass": true
+    }
+  ],
+  "measurements": {
+    "requests": 60001,
+    "requestsPerSecond": 200,
+    "latencyMs": {
+      "min": 0.822666,
+      "med": 2.756458,
+      "avg": 2.990389872168801,
+      "p90": 4.045541,
+      "p95": 4.674833,
+      "p99": 9.513209,
+      "max": 88.406667
+    },
+    "non2xx": {
+      "count": 0,
+      "rate": 0
+    },
+    "droppedIterations": 0,
+    "replayed": 13198,
+    "vusMax": 400,
+    "testRunSeconds": 330.002869417
+  },
+  "environment": {
+    "cpuModel": "Apple M1 Pro",
+    "cores": 10,
+    "ramGiB": 32,
+    "os": "Darwin 27.2.0 (arm64)",
+    "node": "v24.22.3",
+    "docker": "29.7.2",
+    "compose": "5.5.0",
+    "dockerCpus": 10,
+    "dockerRamGiB": 7.7,
+    "workerProcesses": 2,
+    "workerConcurrency": "4",
+    "containerLimits": [
+      {
+        "service": "hub",
+        "cpus": 1,
+        "memoryBytes": 536870912
+      },
+      {
+        "service": "jaeger",
+        "cpus": 1,
+        "memoryBytes": 1073741824
+      },
+      {
+        "service": "mock",
+        "cpus": 1,
+        "memoryBytes": 536870912
+      },
+      {
+        "service": "postgres",
+        "cpus": 2,
+        "memoryBytes": 1073741824
+      },
+      {
+        "service": "prometheus",
+        "cpus": 0.5,
+        "memoryBytes": 536870912
+      },
+      {
+        "service": "redis",
+        "cpus": 0.5,
+        "memoryBytes": 268435456
+      },
+      {
+        "service": "worker-1",
+        "cpus": 1,
+        "memoryBytes": 536870912
+      },
+      {
+        "service": "worker-2",
+        "cpus": 1,
+        "memoryBytes": 536870912
+      }
+    ]
+  },
+  "summary": {
+    "dir": "2026-12-01-0f88e5e",
+    "kind": "official",
+    "verdict": "PASS",
+    "gitSha": "0f88e5e44df52a016f2ca261d4933ca00ca7c0c8",
+    "startedAt": "2026-12-01T04:24:38.074Z",
+    "headline": {
+      "eventsPerSecond": 200,
+      "requestsPerSecond": 200,
+      "ingestP95Ms": 4.674833,
+      "ingestP99Ms": 9.513209,
+      "non2xxRate": 0
+    },
+    "environment": "Apple M1 Pro, 10 cores, 32 GiB RAM, Darwin 27.2.0 (arm64), Docker 29.7.2, Node v24.22.3"
+  }
+}

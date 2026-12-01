@@ -98,7 +98,17 @@ Runs that are not official write to `results/bigrun-unofficial/` (not committed)
 ## Load test results
 
 <!-- loadtest:start -->
-No official load test yet. `pnpm loadtest --official` runs one and writes its results here.
+Latest official load test: **PASS**, [`2026-12-01-0f88e5e`](results/k6/2026-12-01-0f88e5e/report.md), started 2026-12-01 04:24 UTC at `0f88e5e`.
+
+| Measured phase | |
+|---|---|
+| Arrival rate, committed / sent | 200 / 200 events/s |
+| Ingest p95 / p99 (client) | 5 ms / 10 ms |
+| Non-2xx rate | 0.000% |
+
+Environment: Apple M1 Pro, 10 cores, 32 GiB RAM, Darwin 27.2.0 (arm64), Docker 29.7.2, Node v24.22.3.
+
+Every official load test: [results/k6/INDEX.md](results/k6/INDEX.md).
 <!-- loadtest:end -->
 
 ### Running the load test
