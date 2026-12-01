@@ -166,7 +166,7 @@ export function renderReport(report: Report): string {
     '## Environment',
     '',
     `- ${environmentLine(env)}`,
-    `- Docker has ${env.dockerCpus} CPUs and ${env.dockerRamGiB} GiB; compose ${env.compose}; ${env.workerProcesses} worker processes`,
+    `- Docker has ${env.dockerCpus} CPUs and ${env.dockerRamGiB} GiB; compose ${env.compose}; ${env.workerProcesses} worker processes${concurrencyNote(env)}`,
     `- Container limits: ${env.containerLimits.map((c) => `${c.service} ${c.cpus ?? '∞'} CPU / ${c.memoryBytes === null ? '∞' : `${Math.round(c.memoryBytes / 1024 / 1024)} MiB`}`).join(', ')}`,
     '',
     '## Files',
@@ -182,6 +182,11 @@ export function renderReport(report: Report): string {
 }
 
 /** One line naming the machine. */
+/** How many attempts each worker ran at once, as the report shows it after the worker count. */
+export function concurrencyNote(env: Pick<Environment, 'workerConcurrency'>): string {
+  return `, each running ${env.workerConcurrency === null ? "the hub's default" : `WORKER_CONCURRENCY=${env.workerConcurrency}`} attempts at once`;
+}
+
 export function environmentLine(env: Environment): string {
   return `${env.cpuModel}, ${env.cores} cores, ${env.ramGiB} GiB RAM, ${env.os}, Docker ${env.docker}, Node ${env.node}`;
 }

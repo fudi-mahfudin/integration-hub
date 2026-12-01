@@ -24,15 +24,15 @@ type AttemptSpanOutcome = Exclude<AttemptOutcome, 'discarded' | 'lease_expired'>
 /** Carries out one attempt at a step it holds the lease on; its SATUSEHAT calls share `calls`. */
 export type StepRunner = (step: ClaimedStep, calls: AttemptCalls) => Promise<StepOutcome>;
 
-/** A worker: claims steps from the outbox one at a time and carries them out. */
+/** A worker: claims steps from the outbox and carries them out, `concurrency` attempts at a time. */
 export interface Worker {
   /** Starts claiming. */
   start(): void;
-  /** Stops claiming and resolves once the attempt in progress, if any, has ended. */
+  /** Stops claiming and resolves once every attempt in progress has ended. */
   stop(): Promise<void>;
   /**
-   * Stops claiming and aborts the attempt in progress, if any, at a drain
-   * deadline (#43): its calls are cut, and it releases its step as
+   * Stops claiming and aborts every attempt in progress at a drain
+   * deadline (#43): their calls are cut, and each releases its step as
    * `worker_shutdown`. Resolve `stop()` to know when it has.
    */
   abort(): void;
@@ -40,7 +40,10 @@ export interface Worker {
 
 /**
  * Builds the worker loop: claim a step, run it, apply its outcome through the
- * lease fence; when nothing is claimable, wait `pollIntervalMs`. An attempt
+ * lease fence; when nothing is claimable, wait `pollIntervalMs`. It runs
+ * `concurrency` such loops side by side (#52), each claiming as another worker
+ * would, so one step per case is still in flight (ADR 0004) and different
+ * cases run in parallel; they share the process's breakers, rate limiter and token. An attempt
  * that throws is classified (#13): a permanent failure dead-letters the step,
  * a transient one sends it to `retry_wait` (or, on its last allowed attempt,
  * dead-letters it `RETRIES_EXHAUSTED`). While any of `breakers` is open, it
@@ -59,26 +62,34 @@ export function createWorkerLoop(deps: {
   /** The process's circuit breakers, one per platform API. */
   breakers: readonly CircuitBreaker[];
   pollIntervalMs: number;
+  /** How many attempts the process carries out at once, each on a step of its own (`WORKER_CONCURRENCY`, #52). */
+  concurrency: number;
   /** How long one attempt may go on making calls (#13). */
   attemptBudgetMs: number;
   ihsCache: Pick<IhsNumberCache, 'forget'>;
   log: Log;
 }): Worker {
-  const { outbox, runners, breakers, pollIntervalMs, attemptBudgetMs, ihsCache, log } = deps;
+  const { outbox, runners, breakers, pollIntervalMs, concurrency, attemptBudgetMs, ihsCache, log } = deps;
   let running = false;
-  let loop: Promise<void> | undefined;
-  let wake: (() => void) | undefined;
+  let loopsEnded: Promise<void> | undefined;
+  // The idle loops' wake-ups: stopping ends every wait at once.
+  const wakes = new Set<() => void>();
   // Aborted once, at the drain deadline: every attempt after it would be cut at once, but none starts.
   const shutdown = new AbortController();
 
   const idle = () =>
     new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, pollIntervalMs);
-      wake = () => {
+      const wake = () => {
         clearTimeout(timer);
+        wakes.delete(wake);
         resolve();
       };
+      const timer = setTimeout(wake, pollIntervalMs);
+      wakes.add(wake);
     });
+  const wakeAll = () => {
+    for (const wake of [...wakes]) wake();
+  };
 
   /** Traces a claim, then carries out its attempt under a `step.attempt` span. */
   function claimed(step: ClaimedStep, claimStartedAt: Date): Promise<void> {
@@ -204,16 +215,20 @@ export function createWorkerLoop(deps: {
     start() {
       if (running) return;
       running = true;
-      loop = run();
+      // Settles once every loop has ended, so stopping never resolves while a loop still holds a lease; then a loop's failure, if any, surfaces.
+      loopsEnded = Promise.allSettled(Array.from({ length: concurrency }, () => run())).then((ended) => {
+        const failed = ended.find((e) => e.status === 'rejected');
+        if (failed) throw failed.reason;
+      });
     },
     async stop() {
       running = false;
-      wake?.();
-      await loop;
+      wakeAll();
+      await loopsEnded;
     },
     abort() {
       running = false;
-      wake?.();
+      wakeAll();
       shutdown.abort();
     },
   };

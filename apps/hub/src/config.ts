@@ -113,6 +113,12 @@ export interface HubConfig {
   /** How long an idle worker waits before it looks for a claimable step again. */
   workerPollIntervalMs: number;
   /**
+   * How many attempts one worker process carries out at once, each on a step
+   * of its own case (`WORKER_CONCURRENCY`, default 4, #52). One at a time, the
+   * big run's two workers could not drain its 10,000 steps within its hard deadline.
+   */
+  workerConcurrency: number;
+  /**
    * How long one attempt may go on making calls (default 60s, #13): no call
    * starts with less than one call timeout left, and the attempt ends
    * `attempt_budget_exceeded`.
@@ -252,6 +258,7 @@ export function loadConfig(env: Env): HubConfig {
     workerLeaseMs: parsePositiveInt('WORKER_LEASE_MS', env.WORKER_LEASE_MS ?? '90000'),
     workerProcesses: parsePositiveInt('WORKER_PROCESSES', env.WORKER_PROCESSES ?? '2'),
     workerPollIntervalMs: parsePositiveInt('WORKER_POLL_INTERVAL_MS', env.WORKER_POLL_INTERVAL_MS ?? '1000'),
+    workerConcurrency: parsePositiveInt('WORKER_CONCURRENCY', env.WORKER_CONCURRENCY ?? '4'),
     attemptBudgetMs: parsePositiveInt('ATTEMPT_BUDGET_MS', env.ATTEMPT_BUDGET_MS ?? '60000'),
     workerDrainDeadlineMs: parsePositiveInt('WORKER_DRAIN_DEADLINE_MS', env.WORKER_DRAIN_DEADLINE_MS ?? '70000'),
     shutdownDelayMs: parseNonNegativeInt('SHUTDOWN_DELAY_MS', env.SHUTDOWN_DELAY_MS ?? '0'),

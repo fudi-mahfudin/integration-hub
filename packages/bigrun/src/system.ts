@@ -110,6 +110,8 @@ export interface Environment {
   dockerCpus: number;
   dockerRamGiB: number;
   workerProcesses: number;
+  /** The workers' `WORKER_CONCURRENCY` as they ran, distinct values joined by `/`; null when none set it, so each ran the hub's default (#52). */
+  workerConcurrency: string | null;
   /** Each container's limits as it actually ran. */
   containerLimits: { service: string; cpus: number | null; memoryBytes: number | null }[];
 }
@@ -134,6 +136,7 @@ export async function captureEnvironment(repoRoot: string, containers: readonly 
     dockerCpus: dockerCpus ?? 0,
     dockerRamGiB: gib(dockerMem ?? 0),
     workerProcesses: containers.filter(isWorker).length,
+    workerConcurrency: [...new Set(containers.filter(isWorker).flatMap((w) => w.env.WORKER_CONCURRENCY ?? []))].join('/') || null,
     containerLimits: containers.map(({ service, cpus, memoryBytes }) => ({ service, cpus, memoryBytes })).toSorted((a, b) => a.service.localeCompare(b.service)),
   };
 }
