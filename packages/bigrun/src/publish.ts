@@ -62,11 +62,17 @@ export function replaceSection(readme: string, markers: { start: string; end: st
 
 /**
  * An index (`header`, then one row per run) with `row` added for the run in
- * `dir`, newest first by directory name; a rerun of a directory replaces its row.
+ * `dir`, newest first by its Started (UTC) column, the third, then by
+ * directory name; a rerun of a directory replaces its row. Not by directory
+ * name alone: two runs of one day would be ordered by their commits (#52).
  */
 export function indexWithRow(index: string | null, header: readonly string[], dir: string, row: string): string {
   const rows = (index ?? '').split('\n').filter((line) => line.startsWith('| ') && !line.startsWith('| Run ') && !line.startsWith(`| ${dir} |`));
-  const sorted = [row, ...rows].toSorted((a, b) => (b.split('|')[1] ?? '').localeCompare(a.split('|')[1] ?? ''));
+  const sortKey = (line: string) => {
+    const cells = line.split('|');
+    return `${cells[3]?.trim() ?? ''} ${cells[1]?.trim() ?? ''}`;
+  };
+  const sorted = [row, ...rows].toSorted((a, b) => sortKey(b).localeCompare(sortKey(a)));
   return `${[...header, ...sorted].join('\n')}\n`;
 }
 const INDEX_HEADER = [

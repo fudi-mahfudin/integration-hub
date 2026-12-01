@@ -33,7 +33,8 @@ if (!latest) {
   process.exit(2);
 }
 
-for (const { summary, mockLog } of official) {
+// Oldest first: GitHub marks the release created last as Latest, so that is the newest run's (#52).
+for (const { summary, mockLog } of official.toReversed()) {
   if (mockLog.releaseTag === null) continue;
   if (await releaseExists(mockLog.releaseTag)) continue;
   const asset = `${resultsDir}/${summary.dir}/${mockLog.file}`;

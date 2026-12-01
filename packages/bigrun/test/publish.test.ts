@@ -65,6 +65,13 @@ describe('updateIndex', () => {
     expect(updateIndex(second, run({ verdict: 'FAIL' })).split('\n').filter((line) => line.startsWith('| 2026-11-27-abc1234'))).toHaveLength(1);
   });
 
+  it('lists two runs of one day by when they started, not by their commits (#52)', () => {
+    const failed = updateIndex(null, run({ dir: '2026-12-01-6fe3709', startedAt: '2026-12-01T02:31:12.971Z', verdict: 'FAIL' }));
+    const index = updateIndex(failed, run({ dir: '2026-12-01-5839edc', startedAt: '2026-12-01T03:57:05.540Z' }));
+    const rows = index.split('\n').filter((line) => /^\| 2026-/.test(line));
+    expect(rows.map((row) => row.split('|')[1]?.trim())).toEqual(['2026-12-01-5839edc', '2026-12-01-6fe3709']);
+  });
+
   it('never lists a run that is not official', () => {
     expect(() => updateIndex(null, run({ kind: 'unofficial' }))).toThrow(/official/);
   });

@@ -67,17 +67,17 @@ The rules:
 ## Big run results
 
 <!-- bigrun:start -->
-Latest official run: **PASS**, [`2026-11-28-74df860`](results/bigrun/2026-11-28-74df860/report.md), started 2026-11-28 07:55 UTC at `74df860`.
+Latest official run: **PASS**, [`2026-12-01-5839edc`](results/bigrun/2026-12-01-5839edc/report.md), started 2026-12-01 03:57 UTC at `5839edc`.
 
 | | |
 |---|---|
 | Events sent | 10,000 |
 | Cases completed | 2,000 |
-| Total duration | 55.3 min |
+| Total duration | 21.5 min |
 | Accepted events/s | 57.2 |
 | Ingest p95 (client) | 12 ms |
-| End-to-end per case p95 | 3195.8 s |
-| Realized fault rate, reads / writes | 29.8% / 30.1% |
+| End-to-end per case p95 | 1184.0 s |
+| Realized fault rate, reads / writes | 30.1% / 30.5% |
 
 Environment: Apple M1 Pro, 10 cores, 32 GiB RAM, Darwin 27.2.0 (arm64), Docker 29.7.2, Node v24.22.3.
 
@@ -98,7 +98,17 @@ Runs that are not official write to `results/bigrun-unofficial/` (not committed)
 ## Load test results
 
 <!-- loadtest:start -->
-No official load test yet. `pnpm loadtest --official` runs one and writes its results here.
+Latest official load test: **PASS**, [`2026-12-01-0f88e5e`](results/k6/2026-12-01-0f88e5e/report.md), started 2026-12-01 04:24 UTC at `0f88e5e`.
+
+| Measured phase | |
+|---|---|
+| Arrival rate, committed / sent | 200 / 200 events/s |
+| Ingest p95 / p99 (client) | 5 ms / 10 ms |
+| Non-2xx rate | 0.000% |
+
+Environment: Apple M1 Pro, 10 cores, 32 GiB RAM, Darwin 27.2.0 (arm64), Docker 29.7.2, Node v24.22.3.
+
+Every official load test: [results/k6/INDEX.md](results/k6/INDEX.md).
 <!-- loadtest:end -->
 
 ### Running the load test
@@ -216,7 +226,7 @@ The worker loads the mapping seeds at boot: `apps/hub/seed/location-mappings.jso
 
 Operators act with the admin API key (`HUB_ADMIN_API_KEY`; the development key `dev-admin-key` is public, and production must set its own): they keep mappings through `PUT`/`DELETE /v1/admin/mappings/...`, which writes the same tables as the seeds, and replay or abandon cases (see [docs/api.md](docs/api.md)). The seeds are loaded at every worker boot, so a seeded code an operator changed through the API is set back to its seed entry when a worker restarts: change the seed file too. A waiting case is flagged `stalled` after `STALLED_AFTER_MS` (default 24h); that changes nothing about it. Reconciliation compares the cases at rest with their records at SATUSEHAT and reports every divergence without changing a case. The workers run it every `RECONCILIATION_INTERVAL_MS` (default 15 min; `0` turns that off), and an operator can request a run through `POST /v1/admin/reconciliation/runs`.
 
-The worker keeps under a rate limit per platform API (100 rps for FHIR and 50 for KFA v2 against the mock; 5 and 2 with `SATUSEHAT_PROFILE=live-sandbox`), shared by all worker processes through Redis. Without Redis, each worker keeps to its share of it, by `WORKER_PROCESSES` (default 2). While a platform API's circuit breaker is open, the worker claims nothing.
+The worker keeps under a rate limit per platform API (100 rps for FHIR and 50 for KFA v2 against the mock; 5 and 2 with `SATUSEHAT_PROFILE=live-sandbox`), shared by all worker processes through Redis. Without Redis, each worker keeps to its share of it, by `WORKER_PROCESSES` (default 2). While a platform API's circuit breaker is open, the worker claims nothing. Each worker process carries out `WORKER_CONCURRENCY` attempts at once (default 4), each on a different case: one step per case is still in flight (ADR 0004).
 
 The worker caches the practitioners' IHS numbers it finds by an exact NIK lookup in Redis for 24h (`ihs_practitioner`; `IHS_CACHES=none` turns it off), under an HMAC of the NIK with `IHS_CACHE_PEPPER` (the development pepper is public; production must set its own). Patients are searched for at SATUSEHAT every time: their cache missed the Cache run bar and was removed. Fallback lookups and "not found" are never cached. A Redis error, or an answer slower than 50 ms, counts as a miss. A replayed step searches past the cache and overwrites the entry, and SATUSEHAT permanently rejecting a step's write deletes every entry that attempt used. Each attempt log entry says whether each IHS number came from the cache or from SATUSEHAT (`lookupSources`). Redis keeps nothing on disk.
 
@@ -238,7 +248,7 @@ Defaults match `compose.yaml`, so no `.env` is needed. If ports 5432 or 6379 are
 
 The hub never migrates itself: always run `pnpm migrate` before starting it. At start-up the hub service and each worker wait up to 30s for Postgres, then exit 1 if the schema is at another migration than the one they were built for. The test suite runs the same migrations in its global setup, on its own `hub_test` database on the server `DATABASE_URL` names, which it creates if it is missing. So a hub or worker you run by hand on `hub` never claims the suite's steps.
 
-**Stopping.** `SIGTERM` or `SIGINT` (Ctrl-C) drains a process instead of killing it, and `/readyz` turns `503 draining`. The hub service answers requests on connections still open with `503 SERVICE_DRAINING` and gives requests in flight 10s; `SHUTDOWN_DELAY_MS` (default 0) keeps it serving that long first, for a load balancer. A worker claims nothing more and lets its attempt in progress end, for up to `WORKER_DRAIN_DEADLINE_MS` (default 70s). At that deadline, or at a second signal, it aborts the attempt and logs it as `worker_shutdown`, and another worker takes the step at once. A reconciliation run it was executing is stopped once it holds no step lease, marked `interrupted`, and not resumed. Both exit 0.
+**Stopping.** `SIGTERM` or `SIGINT` (Ctrl-C) drains a process instead of killing it, and `/readyz` turns `503 draining`. The hub service answers requests on connections still open with `503 SERVICE_DRAINING` and gives requests in flight 10s; `SHUTDOWN_DELAY_MS` (default 0) keeps it serving that long first, for a load balancer. A worker claims nothing more and lets its attempts in progress end, for up to `WORKER_DRAIN_DEADLINE_MS` (default 70s). At that deadline, or at a second signal, it aborts them and logs each as `worker_shutdown`, and another worker takes their steps at once. A reconciliation run it was executing is stopped once it holds no step lease, marked `interrupted`, and not resumed. Both exit 0.
 
 **In containers.** `pnpm app:up` builds the hub image (`apps/hub/Dockerfile`) and the mock's (`packages/mock-satusehat/Dockerfile`). It starts the mock SATUSEHAT on port 3001 (`MOCK_PORT`), the hub service on port 3000 and two workers on 3002 and 3003 in compose, after the one-shot `migrate` service has completed. The workers deliver to that mock, so stop a mock running on the host first. `pnpm stack:up` does the same and also runs the source simulator (see [Quick start](#quick-start)). Compose gives the hub service 15s and the workers 80s to drain before it kills them (`stop_grace_period`).
 

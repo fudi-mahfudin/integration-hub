@@ -229,7 +229,7 @@ export interface HubWorker {
   start(): Promise<void>;
   /**
    * The graceful shutdown (#43). Readiness turns `draining` and the worker
-   * stops claiming; the attempt in progress runs on until the drain deadline
+   * stops claiming; the attempts in progress run on until the drain deadline
    * (`WORKER_DRAIN_DEADLINE_MS`), at which it is aborted and its step
    * released as `worker_shutdown`. A reconciliation run in progress is
    * interrupted once no step lease is held, or at the deadline. Then the HTTP
@@ -307,6 +307,7 @@ export async function createWorker(config: HubConfig, runtime: HubRuntime): Prom
     },
     breakers: Object.values(breakers),
     pollIntervalMs: config.workerPollIntervalMs,
+    concurrency: config.workerConcurrency,
     attemptBudgetMs: config.attemptBudgetMs,
     ihsCache,
     log,
@@ -341,7 +342,7 @@ export async function createWorker(config: HubConfig, runtime: HubRuntime): Prom
 
   async function drain(): Promise<void> {
     readiness.drain();
-    log('info', 'worker draining: it claims nothing more, and lets the attempt in progress end', { deadlineMs: config.workerDrainDeadlineMs });
+    log('info', 'worker draining: it claims nothing more, and lets the attempts in progress end', { deadlineMs: config.workerDrainDeadlineMs });
     const attemptsEnded = worker.stop();
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<'deadline'>((resolve) => {
@@ -349,7 +350,7 @@ export async function createWorker(config: HubConfig, runtime: HubRuntime): Prom
       skipToDeadline = () => resolve('deadline');
     });
     if ((await Promise.race([attemptsEnded, deadline])) === 'deadline') {
-      log('warn', 'drain deadline reached: the attempt in progress is aborted and its step released');
+      log('warn', 'drain deadline reached: the attempts in progress are aborted and their steps released');
       worker.abort();
     }
     clearTimeout(timer);

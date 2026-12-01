@@ -1,0 +1,349 @@
+{
+  "dir": "2026-12-01-5839edc",
+  "kind": "official",
+  "verdict": "PASS",
+  "runId": "MX46172T",
+  "startedAt": "2026-12-01T03:57:05.540Z",
+  "endedAt": "2026-12-01T04:18:36.990Z",
+  "ending": "completed",
+  "provenance": {
+    "gitSha": "5839edc4416c1db6c5d6116c96b2508f771a835b",
+    "uncommitted": [],
+    "commitmentsSha256": "d7678295913f71a49ce2ac1b149a08715fb6d55151540779cf3c01e457bb13c8",
+    "commitmentsCommit": {
+      "sha": "5e3f20e5536fb15e0c6e3b6826ca725c03875039",
+      "date": "2026-11-29T11:11:20+07:00"
+    }
+  },
+  "overrides": [],
+  "faultSeed": 20261125,
+  "events": {
+    "visits": 2000,
+    "total": 10000
+  },
+  "invariants": [
+    {
+      "name": "every send answered as expected",
+      "expected": 10000,
+      "actual": 10000,
+      "pass": true
+    },
+    {
+      "name": "every simulator check held",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "name": "the batch drained",
+      "expected": "completed",
+      "actual": "completed",
+      "pass": true
+    },
+    {
+      "name": "steps claimable, in flight or in retry_wait",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "name": "completed cases",
+      "expected": 2000,
+      "actual": 2000,
+      "pass": true
+    },
+    {
+      "name": "waiting cases",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "name": "dead-lettered cases",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "name": "abandoned cases",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "name": "completed steps",
+      "expected": 10000,
+      "actual": 10000,
+      "pass": true
+    },
+    {
+      "name": "visits with their five effects in order at the mock",
+      "expected": 2000,
+      "actual": 2000,
+      "pass": true
+    },
+    {
+      "name": "mock report: duplicate submissions",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "name": "mock report: out-of-order effects",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "name": "mock report: overlapping requests",
+      "expected": 0,
+      "actual": 0,
+      "pass": true
+    }
+  ],
+  "unfinishedCases": [],
+  "unreadableCases": [],
+  "mockReadError": null,
+  "mockSideMismatches": [],
+  "simulatorProblems": [],
+  "measurements": {
+    "throughput": {
+      "acceptedEventsPerSecond": 57.24427659497521,
+      "completedStepsPerSecond": 7.743234649027797
+    },
+    "ingestLatencyMs": {
+      "count": 10000,
+      "p50": 6.871500000008382,
+      "p95": 12.219958999998198,
+      "p99": 20.055124999998952,
+      "max": 54.722208000021055
+    },
+    "endToEndSeconds": {
+      "count": 2000,
+      "p50": 1047.705,
+      "p95": 1183.951,
+      "p99": 1226.267,
+      "max": 1259.893
+    },
+    "attemptsPerStep": {
+      "create_visit": {
+        "max": 5,
+        "p99": 4,
+        "mean": 1.45,
+        "histogram": {
+          "1": 1298,
+          "2": 536,
+          "3": 139,
+          "4": 22,
+          "5": 5
+        }
+      },
+      "submit_prescription": {
+        "max": 9,
+        "p99": 4,
+        "mean": 1.402,
+        "histogram": {
+          "1": 1370,
+          "2": 494,
+          "3": 108,
+          "4": 23,
+          "5": 3,
+          "6": 1,
+          "9": 1
+        }
+      },
+      "submit_dispense": {
+        "max": 5,
+        "p99": 4,
+        "mean": 1.41,
+        "histogram": {
+          "1": 1343,
+          "2": 528,
+          "3": 99,
+          "4": 26,
+          "5": 4
+        }
+      },
+      "record_diagnosis": {
+        "max": 6,
+        "p99": 4,
+        "mean": 1.394,
+        "histogram": {
+          "1": 1351,
+          "2": 536,
+          "3": 92,
+          "4": 17,
+          "5": 3,
+          "6": 1
+        }
+      },
+      "update_visit": {
+        "max": 5,
+        "p99": 4,
+        "mean": 1.394,
+        "histogram": {
+          "1": 1359,
+          "2": 522,
+          "3": 94,
+          "4": 22,
+          "5": 3
+        }
+      }
+    },
+    "faults": {
+      "reads": {
+        "calls": 23634,
+        "faulted": 7114,
+        "rate": 0.301007023779301,
+        "byKind": {
+          "connection_reset": 1430,
+          "http_503": 1444,
+          "http_429": 1449,
+          "http_500": 1456,
+          "timeout": 1335
+        }
+      },
+      "writes": {
+        "calls": 11944,
+        "faulted": 3643,
+        "rate": 0.30500669792364365,
+        "byKind": {
+          "http_500_after_apply": 870,
+          "connection_reset": 232,
+          "http_503": 491,
+          "timeout_after_apply": 829,
+          "http_429": 511,
+          "http_500": 463,
+          "timeout": 247
+        }
+      }
+    },
+    "platformApiCalls": {
+      "token": {
+        "2xx": 2
+      },
+      "fhir": {
+        "cut": 4068,
+        "2xx": 24795,
+        "5xx": 4720,
+        "4xx": 1960
+      },
+      "kfa": {
+        "5xx": 4,
+        "2xx": 26,
+        "cut": 5
+      }
+    },
+    "durationsSeconds": {
+      "send": 167.70235508300001,
+      "drain": 1123.747594875,
+      "total": 1291.449949958
+    }
+  },
+  "prometheus": {
+    "windowSeconds": 1291.45,
+    "completedStepsPerSecond": 7.745734073587698,
+    "ingestServerMs": {
+      "p50": 3.2770675189772267,
+      "p95": 9.189831665150137,
+      "p99": 14.696250000000006
+    },
+    "outboxLagSeconds": {
+      "max": 230.959,
+      "p95": 212.09349999999998
+    },
+    "breakerOpens": {
+      "fhir": 0
+    },
+    "limiterWaitP95Seconds": 0.7581678272298278,
+    "errors": []
+  },
+  "reconciliation": {
+    "runId": "4ad56ef6-18c4-4d80-bb07-231ce5548af9",
+    "status": "completed_with_errors",
+    "counts": {
+      "cases": 2000,
+      "clean": 210,
+      "divergent": 0,
+      "skipped": 0,
+      "unchecked": 1790
+    }
+  },
+  "environment": {
+    "cpuModel": "Apple M1 Pro",
+    "cores": 10,
+    "ramGiB": 32,
+    "os": "Darwin 27.2.0 (arm64)",
+    "node": "v24.22.3",
+    "docker": "29.7.2",
+    "compose": "5.5.0",
+    "dockerCpus": 10,
+    "dockerRamGiB": 7.7,
+    "workerProcesses": 2,
+    "workerConcurrency": "4",
+    "containerLimits": [
+      {
+        "service": "hub",
+        "cpus": 1,
+        "memoryBytes": 536870912
+      },
+      {
+        "service": "jaeger",
+        "cpus": 1,
+        "memoryBytes": 1073741824
+      },
+      {
+        "service": "mock",
+        "cpus": 1,
+        "memoryBytes": 536870912
+      },
+      {
+        "service": "postgres",
+        "cpus": 2,
+        "memoryBytes": 1073741824
+      },
+      {
+        "service": "prometheus",
+        "cpus": 0.5,
+        "memoryBytes": 536870912
+      },
+      {
+        "service": "redis",
+        "cpus": 0.5,
+        "memoryBytes": 268435456
+      },
+      {
+        "service": "worker-1",
+        "cpus": 1,
+        "memoryBytes": 536870912
+      },
+      {
+        "service": "worker-2",
+        "cpus": 1,
+        "memoryBytes": 536870912
+      }
+    ]
+  },
+  "mockLog": {
+    "file": "mock-log.ndjson.gz",
+    "releaseTag": "bigrun-2026-12-01-5839edc"
+  },
+  "summary": {
+    "dir": "2026-12-01-5839edc",
+    "kind": "official",
+    "verdict": "PASS",
+    "gitSha": "5839edc4416c1db6c5d6116c96b2508f771a835b",
+    "startedAt": "2026-12-01T03:57:05.540Z",
+    "headline": {
+      "events": 10000,
+      "completedCases": 2000,
+      "totalSeconds": 1291.449949958,
+      "acceptedEventsPerSecond": 57.24427659497521,
+      "ingestP95Ms": 12.219958999998198,
+      "endToEndP95Seconds": 1183.951,
+      "realizedReadFaultRate": 0.301007023779301,
+      "realizedWriteFaultRate": 0.30500669792364365
+    },
+    "environment": "Apple M1 Pro, 10 cores, 32 GiB RAM, Darwin 27.2.0 (arm64), Docker 29.7.2, Node v24.22.3"
+  }
+}

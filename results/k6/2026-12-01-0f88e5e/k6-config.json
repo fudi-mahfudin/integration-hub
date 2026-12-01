@@ -1,0 +1,47 @@
+{
+  "hubUrl": "http://hub:3000/",
+  "warmUpRequests": 6001,
+  "options": {
+    "scenarios": {
+      "warmup": {
+        "executor": "constant-arrival-rate",
+        "exec": "ingest",
+        "rate": 200,
+        "timeUnit": "1s",
+        "duration": "30s",
+        "startTime": "0s",
+        "preAllocatedVUs": 200,
+        "maxVUs": 1000
+      },
+      "load": {
+        "executor": "constant-arrival-rate",
+        "exec": "ingest",
+        "rate": 200,
+        "timeUnit": "1s",
+        "duration": "300s",
+        "startTime": "30s",
+        "preAllocatedVUs": 200,
+        "maxVUs": 1000
+      }
+    },
+    "thresholds": {
+      "http_req_duration{scenario:load}": [
+        "p(95)<200",
+        "p(99)<500"
+      ],
+      "ingest_non_2xx{scenario:load}": [
+        "rate<0.001"
+      ]
+    },
+    "summaryTrendStats": [
+      "min",
+      "med",
+      "avg",
+      "p(90)",
+      "p(95)",
+      "p(99)",
+      "max",
+      "count"
+    ]
+  }
+}

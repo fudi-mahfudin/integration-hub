@@ -62,12 +62,13 @@ describe('worker graceful shutdown (#43)', () => {
     const visitA = worldVisitStarted();
     const aLocation = (await postEvent(hubOf().baseUrl, { apiKey: WORLD_SOURCE_API_KEY, body: visitA })).headers.get('location');
     const [hold] = await mockOf().client.holds(10_000);
-    const bLocation = (await postEvent(hubOf().baseUrl, { apiKey: WORLD_SOURCE_API_KEY, body: worldVisitStarted() })).headers.get('location');
 
     worker.signal('SIGTERM');
     const draining = await fetch(new URL('readyz', worker.baseUrl));
     expect(draining.status).toBe(503);
     expect(await draining.json()).toMatchObject({ status: 'draining' });
+    // Accepted once the worker drains, so none of its WORKER_CONCURRENCY loops (#52) may claim it, idle or not.
+    const bLocation = (await postEvent(hubOf().baseUrl, { apiKey: WORLD_SOURCE_API_KEY, body: worldVisitStarted() })).headers.get('location');
     // Long enough for an idle worker to have claimed B many times over (it polls every 20ms).
     await new Promise((resolve) => setTimeout(resolve, 300));
     await mockOf().client.releaseHold(hold?.id ?? '');

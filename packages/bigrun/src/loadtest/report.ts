@@ -1,5 +1,5 @@
 // A load test's report: `report.json` holds everything, `report.md` is its reading copy.
-import { environmentLine, provenanceLines, type Provenance } from '../report.js';
+import { concurrencyNote, environmentLine, provenanceLines, type Provenance } from '../report.js';
 import type { Override } from '../settings.js';
 import type { Environment } from '../system.js';
 import type { LoadTestJudgement } from './judge.js';
@@ -100,7 +100,7 @@ export function renderLoadTestReport(report: LoadTestReport): string {
     '## Environment',
     '',
     `- ${environmentLine(env)}`,
-    `- Docker has ${env.dockerCpus} CPUs and ${env.dockerRamGiB} GiB; compose ${env.compose}; ${env.workerProcesses} worker processes; k6 runs in Docker beside the stack, without limits`,
+    `- Docker has ${env.dockerCpus} CPUs and ${env.dockerRamGiB} GiB; compose ${env.compose}; ${env.workerProcesses} worker processes${concurrencyNote(env)}; k6 runs in Docker beside the stack, without limits`,
     `- Container limits: ${env.containerLimits.map((c) => `${c.service} ${c.cpus ?? '∞'} CPU / ${c.memoryBytes === null ? '∞' : `${Math.round(c.memoryBytes / 1024 / 1024)} MiB`}`).join(', ')}`,
     '',
     '## Files',
