@@ -67,17 +67,17 @@ The rules:
 ## Big run results
 
 <!-- bigrun:start -->
-Latest official run: **PASS**, [`2026-11-28-74df860`](results/bigrun/2026-11-28-74df860/report.md), started 2026-11-28 07:55 UTC at `74df860`.
+Latest official run: **PASS**, [`2026-12-01-5839edc`](results/bigrun/2026-12-01-5839edc/report.md), started 2026-12-01 03:57 UTC at `5839edc`.
 
 | | |
 |---|---|
 | Events sent | 10,000 |
 | Cases completed | 2,000 |
-| Total duration | 55.3 min |
+| Total duration | 21.5 min |
 | Accepted events/s | 57.2 |
 | Ingest p95 (client) | 12 ms |
-| End-to-end per case p95 | 3195.8 s |
-| Realized fault rate, reads / writes | 29.8% / 30.1% |
+| End-to-end per case p95 | 1184.0 s |
+| Realized fault rate, reads / writes | 30.1% / 30.5% |
 
 Environment: Apple M1 Pro, 10 cores, 32 GiB RAM, Darwin 27.2.0 (arm64), Docker 29.7.2, Node v24.22.3.
 
